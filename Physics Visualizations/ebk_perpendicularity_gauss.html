@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>∇·E = 0 Forces E ⊥ k</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#07070f;overflow:hidden;font-family:'Courier New',monospace}
+#wrap{position:relative;width:100vw;height:100vh}
+canvas{display:block;cursor:grab}
+canvas:active{cursor:grabbing}
+#ttl{position:absolute;top:14px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:4px;text-transform:uppercase;color:rgba(184,204,222,.28);white-space:nowrap}
+#badge{position:absolute;top:42px;left:50%;transform:translateX(-50%);text-align:center}
+#mmode{font-size:22px;letter-spacing:5px;font-weight:bold;transition:color .4s}
+#mmode.t{color:#00ccf5}
+#mmode.l{color:#ff5c38}
+#msub{font-size:11px;letter-spacing:3px;text-transform:uppercase;margin-top:3px;color:rgba(184,204,222,.26)}
+#rp{position:absolute;top:68px;right:26px;text-align:right;border-right:1px solid rgba(184,204,222,.1);padding-right:15px}
+.lbl{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:rgba(184,204,222,.22)}
+#deq{font-size:22px;letter-spacing:2px;margin:5px 0;transition:color .4s}
+#deq.z{color:#00e87a}
+#deq.n{color:#ff5c38}
+#dnote{font-size:11px;color:rgba(184,204,222,.24);transition:color .4s}
+#dnote.w{color:rgba(255,92,56,.48)}
+#meter{position:absolute;right:106px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:4px}
+.mlbl{font-size:11px;letter-spacing:2px;color:rgba(184,204,222,.22)}
+#trk{width:5px;height:110px;background:rgba(184,204,222,.08);border-radius:3px;position:relative;overflow:hidden}
+#fill{position:absolute;width:100%;border-radius:3px;background:#00e87a}
+#zl{position:absolute;top:50%;width:100%;height:1px;background:rgba(184,204,222,.2)}
+#leg{position:absolute;top:68px;left:26px;font-size:11px;letter-spacing:2px;line-height:2.5;color:rgba(184,204,222,.3)}
+.lr{display:flex;align-items:center;gap:8px}
+.ld{width:13px;height:2px;border-radius:1px}
+#exp{position:absolute;bottom:98px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:1px;color:rgba(184,204,222,.34);text-align:center;max-width:490px;line-height:1.95}
+#inst{position:absolute;bottom:74px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:3px;text-transform:uppercase;color:rgba(184,204,222,.14)}
+#btn{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);padding:10px 28px;border:1px solid;background:transparent;font-family:'Courier New',monospace;font-size:11px;letter-spacing:3px;text-transform:uppercase;transition:all .3s;white-space:nowrap;cursor:pointer;border-radius:2px}
+#btn.t{border-color:#00ccf5;color:#00ccf5}
+#btn.t:hover{background:rgba(0,204,245,.08)}
+#btn.l{border-color:#ff5c38;color:#ff5c38}
+#btn.l:hover{background:rgba(255,92,56,.08)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="ttl">Gauss's Law · ∇·E = 0 · Transversality of Plane Waves</div>
+  <div id="badge">
+    <div id="mmode" class="t">E ⊥ k</div>
+    <div id="msub">physical — zero divergence</div>
+  </div>
+  <div id="rp">
+    <div class="lbl">∇ · E</div>
+    <div id="deq" class="z">= 0</div>
+    <div id="dnote">no charge required</div>
+  </div>
+  <div id="meter">
+    <div class="mlbl">+Φ</div>
+    <div id="trk"><div id="zl"></div><div id="fill" style="bottom:50%;height:0"></div></div>
+    <div class="mlbl">−Φ</div>
+    <div class="mlbl" style="font-size:11px;margin-top:2px">net Φ</div>
+  </div>
+  <div id="leg">
+    <div class="lr"><div class="ld" style="background:#7799bb;opacity:.45"></div>k wavevector</div>
+    <div class="lr"><div class="ld" style="background:#00ccf5"></div>E field</div>
+    <div class="lr"><div class="ld" style="background:#00e87a"></div>outgoing Φ</div>
+    <div class="lr"><div class="ld" style="background:#ff44aa"></div>incoming Φ</div>
+    <div class="lr" id="legch" style="opacity:0;transition:opacity .5s">
+      <div class="ld" style="background:#ff4060"></div>phantom ρ ≠ 0
+    </div>
+  </div>
+  <div id="exp">Field uniform on each wavefront plane → ∂E<sub>y</sub>/∂y = ∂E<sub>z</sub>/∂z = 0<br>Flux through ±y faces equal and opposite · net Φ = 0 · no charge needed</div>
+  <div id="inst">drag to orbit</div>
+  <button id="btn" class="t" onclick="doToggle()">switch to E ∥ k  [forbidden →]</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+(function(){
+
+const cv=document.getElementById('c');
+const W=innerWidth,H=innerHeight;
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+renderer.setSize(W,H);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setClearColor(0x07070f);
+
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(44,W/H,0.1,100);
+let sph={th:0.52,ph:1.13,r:12};
+function posCamera(){
+  cam.position.set(sph.r*Math.sin(sph.ph)*Math.cos(sph.th),sph.r*Math.cos(sph.ph),sph.r*Math.sin(sph.ph)*Math.sin(sph.th));
+  cam.lookAt(0,0.25,0);
+}
+posCamera();
+
+let drag=false,px=0,py=0;
+cv.addEventListener('mousedown',e=>{drag=true;px=e.clientX;py=e.clientY;});
+addEventListener('mouseup',()=>drag=false);
+addEventListener('mousemove',e=>{
+  if(!drag)return;
+  sph.th-=(e.clientX-px)*0.007;
+  sph.ph=Math.max(0.18,Math.min(Math.PI*0.82,sph.ph+(e.clientY-py)*0.007));
+  px=e.clientX;py=e.clientY;posCamera();
+});
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();});
+
+scene.add(new THREE.AmbientLight(0xffffff,0.4));
+
+const K=1.15,OM=1.3,BOX=0.85,XEXT=4.3,NW=14,NWF=9;
+
+// k-axis
+scene.add(new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-XEXT,0,0),new THREE.Vector3(XEXT+0.15,0,0)]),
+  new THREE.LineBasicMaterial({color:0x5577aa,transparent:true,opacity:0.3})
+));
+const kC=new THREE.Mesh(new THREE.ConeGeometry(0.07,0.25,10),new THREE.MeshBasicMaterial({color:0x5577aa,transparent:true,opacity:0.3}));
+kC.rotation.z=-Math.PI/2;kC.position.set(XEXT+0.15,0,0);scene.add(kC);
+
+// Wavefront planes (semi-transparent yz-planes coloured by field amplitude)
+const wfXs=[],wfMats=[];
+for(let i=0;i<NWF;i++){
+  const x=-XEXT+2*XEXT*i/(NWF-1);wfXs.push(x);
+  const mat=new THREE.MeshBasicMaterial({color:0x0a2244,transparent:true,opacity:0.1,side:THREE.DoubleSide,depthWrite:false});
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(3.2,3.2),mat);
+  m.rotation.y=Math.PI/2;m.position.x=x;scene.add(m);wfMats.push(mat);
+  // grid lines on each plane
+  const pts=[];
+  for(let g=-1.6;g<=1.6;g+=0.8){pts.push(0,g,-1.6,0,g,1.6,0,-1.6,g,0,1.6,g);}
+  const gl=new THREE.LineSegments(
+    new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(pts,3)),
+    new THREE.LineBasicMaterial({color:0x081c36,transparent:true,opacity:0.28})
+  );
+  gl.rotation.y=Math.PI/2;gl.position.x=x;scene.add(gl);
+}
+
+// 3×3 grid of arrows on two wavefront planes — all same direction at any instant,
+// demonstrating ∂E_y/∂y = 0 and ∂E_z/∂z = 0 (uniformity on wavefront planes)
+const wfGrid=[];
+for(const wx of[-1.93,1.93])
+  for(let iy=-1;iy<=1;iy++)for(let iz=-1;iz<=1;iz++){
+    const a=new THREE.ArrowHelper(new THREE.Vector3(0,1,0),new THREE.Vector3(wx,iy*0.72,iz*0.72),0.38,0x0088aa,0.09,0.055);
+    scene.add(a);wfGrid.push({a,wx});
+  }
+
+// Main wave arrows along x-axis
+const waveArr=[],wXs=[];
+for(let i=0;i<NW;i++){
+  const x=-XEXT+2*XEXT*i/(NW-1);wXs.push(x);
+  const a=new THREE.ArrowHelper(new THREE.Vector3(0,1,0),new THREE.Vector3(x,0,0),0.5,0x00ccf5,0.12,0.07);
+  scene.add(a);waveArr.push(a);
+}
+
+// Gaussian flux box (wireframe + subtle fill)
+scene.add(new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(BOX*2,BOX*2,BOX*2)),
+  new THREE.LineBasicMaterial({color:0x3d6699,transparent:true,opacity:0.6})
+));
+scene.add(new THREE.Mesh(
+  new THREE.BoxGeometry(BOX*2,BOX*2,BOX*2),
+  new THREE.MeshBasicMaterial({color:0x152840,transparent:true,opacity:0.06,side:THREE.DoubleSide,depthWrite:false})
+));
+
+// Face highlight planes — show which faces carry flux in each mode
+function mkFace(axis,pos,col){
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(BOX*2,BOX*2),
+    new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.13,side:THREE.DoubleSide,depthWrite:false}));
+  if(axis==='x')m.rotation.y=Math.PI/2;
+  m.position.copy(pos);scene.add(m);return m;
+}
+const pyF=mkFace('y',new THREE.Vector3(0,BOX,0),0x00e87a);   // +y face, transverse
+const myF=mkFace('y',new THREE.Vector3(0,-BOX,0),0xff44aa);  // -y face, transverse
+const pxF=mkFace('x',new THREE.Vector3(BOX,0,0),0x00e87a);   // +x face, longitudinal
+const mxF=mkFace('x',new THREE.Vector3(-BOX,0,0),0xff44aa);  // -x face, longitudinal
+pxF.visible=false;mxF.visible=false;
+
+// Face flux arrows — show outward flux direction and sign at each active face
+function mkA(d,p){
+  const a=new THREE.ArrowHelper(new THREE.Vector3(...d).normalize(),new THREE.Vector3(...p),0.5,0x00e87a,0.13,0.08);
+  scene.add(a);return a;
+}
+const arPY=mkA([0,1,0],[0,BOX,0]),arMY=mkA([0,-1,0],[0,-BOX,0]);
+const arPX=mkA([1,0,0],[BOX,0,0]),arMX=mkA([-1,0,0],[-BOX,0,0]);
+arPX.visible=false;arMX.visible=false;
+
+// Phantom charge sphere + glow (longitudinal mode only)
+const cMat=new THREE.MeshBasicMaterial({color:0xff4060,transparent:true,opacity:0,depthWrite:false});
+const cMesh=new THREE.Mesh(new THREE.SphereGeometry(0.2,18,12),cMat);scene.add(cMesh);
+const gMat=new THREE.MeshBasicMaterial({color:0xff4060,transparent:true,opacity:0,side:THREE.BackSide,depthWrite:false});
+const gMesh=new THREE.Mesh(new THREE.SphereGeometry(0.52,18,12),gMat);scene.add(gMesh);
+
+// Shared Vector3 for setDirection (avoids per-frame allocation)
+const _v=new THREE.Vector3();
+function sa(arr,dx,dy,dz,len,col){
+  _v.set(dx,dy,dz);arr.setDirection(_v);
+  const L=Math.max(0.05,len),HL=Math.min(L*0.52,0.14);
+  arr.setLength(L,HL,HL*0.6);arr.setColor(col);
+}
+
+// Net-flux meter (HTML bar)
+const fill=document.getElementById('fill');
+function setMeter(v){
+  const pct=Math.min(50,Math.abs(v)*33);
+  if(v>=0){fill.style.top='';fill.style.bottom='50%';fill.style.height=pct+'%';fill.style.background='#00e87a';}
+  else{fill.style.bottom='';fill.style.top='50%';fill.style.height=pct+'%';fill.style.background='#ff4060';}
+}
+
+// Mode toggle
+let mode='t';
+window.doToggle=function(){
+  mode=mode==='t'?'l':'t';
+  const T=mode==='t';
+  document.getElementById('mmode').textContent=T?'E ⊥ k':'E ∥ k';
+  document.getElementById('mmode').className=mode;
+  document.getElementById('msub').textContent=T?'physical — zero divergence':'forbidden — nonzero divergence';
+  document.getElementById('deq').textContent=T?'= 0':'≠ 0';
+  document.getElementById('deq').className=T?'z':'n';
+  document.getElementById('dnote').textContent=T?'no charge required':'implies ρ ≠ 0 — impossible in free space!';
+  document.getElementById('dnote').className=T?'':'w';
+  document.getElementById('exp').innerHTML=T
+    ?'Field uniform on each wavefront plane → ∂E<sub>y</sub>/∂y = ∂E<sub>z</sub>/∂z = 0<br>Flux through ±y faces equal and opposite · net Φ = 0 · no charge needed'
+    :'∂E<sub>x</sub>/∂x ≠ 0 along propagation direction<br>Flux imbalance across ±x faces · net Φ ≠ 0 · phantom ρ — impossible!';
+  const btn=document.getElementById('btn');
+  btn.className=mode;
+  btn.textContent=T?'switch to E ∥ k  [forbidden →]':'switch to E ⊥ k  [physical →]';
+  document.getElementById('legch').style.opacity=T?'0':'1';
+  pyF.visible=T;myF.visible=T;pxF.visible=!T;mxF.visible=!T;
+  arPY.visible=T;arMY.visible=T;arPX.visible=!T;arMX.visible=!T;
+};
+
+// Animation loop
+let t=0;
+(function loop(){
+  requestAnimationFrame(loop);
+  t+=0.013;
+  const isT=mode==='t',EC=isT?0x00ccf5:0xff5c38;
+
+  // Main wave arrows along x-axis
+  for(let i=0;i<NW;i++){
+    const x=wXs[i];
+    // hide wave arrows too close to box faces in longitudinal mode (reduces clutter)
+    if(!isT&&Math.abs(Math.abs(x)-BOX)<0.2){waveArr[i].visible=false;continue;}
+    waveArr[i].visible=true;
+    const amp=Math.sin(K*x-OM*t);
+    waveArr[i].position.set(x,0,0);
+    if(isT) sa(waveArr[i],0,amp>=0?1:-1,0,Math.abs(amp)*1.1,EC);
+    else     sa(waveArr[i],amp>=0?1:-1,0,0,Math.abs(amp)*1.1,EC);
+  }
+
+  // Wavefront plane colours — hue encodes mode, brightness encodes field amplitude
+  for(let i=0;i<NWF;i++){
+    const amp=Math.sin(K*wfXs[i]-OM*t);
+    wfMats[i].color.setHSL(isT?0.57:0.05,0.85,0.04+Math.abs(amp)*0.1);
+    wfMats[i].opacity=0.06+Math.abs(amp)*0.09;
+  }
+
+  // Wavefront grid arrows: all 9 arrows on each shown plane have identical direction
+  // and length at any instant — this IS the visual statement that ∂E_y/∂y = 0
+  for(const {a,wx} of wfGrid){
+    a.visible=isT;
+    if(isT){const amp=Math.sin(K*wx-OM*t);sa(a,0,amp>=0?1:-1,0,Math.abs(amp)*0.5,0x0088aa);}
+  }
+
+  if(isT){
+    // TRANSVERSE CASE
+    // E_y at box centre (x=0): uniform across the entire wavefront plane at x=0
+    const Ey=Math.sin(-OM*t),len=Math.abs(Ey)*0.78;
+
+    // +y face: outward flux = E·(+ŷ) = E_y.  Arrow away from box if positive.
+    sa(arPY,0,Ey>=0?1:-1,0,len,Ey>=0?0x00e87a:0xff44aa);
+    pyF.material.color.setHex(Ey>=0?0x00e87a:0xff44aa);
+    pyF.material.opacity=0.07+Math.abs(Ey)*0.1;
+
+    // -y face: outward flux = E·(-ŷ) = -E_y.  Always opposite sign to +y face.
+    const fMY=-Ey;
+    sa(arMY,0,fMY>=0?-1:1,0,len,fMY>=0?0x00e87a:0xff44aa);
+    myF.material.color.setHex(fMY>=0?0x00e87a:0xff44aa);
+    myF.material.opacity=0.07+Math.abs(Ey)*0.1;
+
+    setMeter(0);cMat.opacity=0;gMat.opacity=0;
+
+  } else {
+    // LONGITUDINAL CASE
+    // Field at +x face and -x face DIFFERS because it varies along k
+    const ExP=Math.sin(K*BOX-OM*t);   // E_x at x = +BOX
+    const ExM=Math.sin(-K*BOX-OM*t);  // E_x at x = -BOX
+    const fP=ExP;     // outward flux at +x face = E·(+x̂) = E_x(+BOX)
+    const fM=-ExM;    // outward flux at -x face = E·(-x̂) = -E_x(-BOX)
+
+    sa(arPX,fP>=0?1:-1,0,0,Math.abs(fP)*0.78,fP>=0?0x00e87a:0xff44aa);
+    pxF.material.color.setHex(fP>=0?0x00e87a:0xff44aa);
+    pxF.material.opacity=0.07+Math.abs(fP)*0.1;
+
+    sa(arMX,fM>=0?-1:1,0,0,Math.abs(fM)*0.78,fM>=0?0x00e87a:0xff44aa);
+    mxF.material.color.setHex(fM>=0?0x00e87a:0xff44aa);
+    mxF.material.opacity=0.07+Math.abs(fM)*0.1;
+
+    // Net flux = fP + fM = E_x(+BOX) - E_x(-BOX) = 2·sin(K·BOX)·cos(OM·t)
+    // This is exactly ε₀⁻¹ times the enclosed phantom charge density × volume
+    const net=fP+fM;
+    setMeter(net);
+    const an=Math.abs(net),col=net>=0?0xff4060:0x4060ff;
+    cMat.color.setHex(col);cMat.opacity=an*0.7;cMesh.scale.setScalar(0.8+an*0.2);
+    gMat.color.setHex(col);gMat.opacity=an*0.09;gMesh.scale.setScalar(1.5+an*0.32);
+  }
+  renderer.render(scene,cam);
+})();
+
+})();
+</script>
+</body>
+</html>

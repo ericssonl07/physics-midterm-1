@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Antenna &amp; EM Field Visualizer</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#030810;overflow:hidden;font-family:'Courier New',monospace}
+canvas{display:block}
+#ui{position:fixed;inset:0;pointer-events:none;color:#8aabb8}
+.card{position:absolute;background:rgba(2,10,22,.9);border:1px solid rgba(0,140,180,.22);border-radius:7px;padding:13px 17px;backdrop-filter:blur(8px);pointer-events:all}
+.micro{font-size:9px;letter-spacing:3px;color:#1e3e50;text-transform:uppercase;margin-bottom:6px}
+#mp{top:20px;left:20px;min-width:218px}
+#mn{font-size:19px;font-weight:700;letter-spacing:2px;color:#00eebb;text-shadow:0 0 18px rgba(0,238,187,.35);transition:color .35s,text-shadow .35s}
+#md{font-size:10px;color:#2a5060;margin-top:3px;letter-spacing:.5px}
+.btn{display:block;width:100%;margin-top:11px;padding:7px 12px;background:rgba(0,180,220,.07);border:1px solid rgba(0,195,235,.25);color:#00c5df;font-family:inherit;font-size:10px;letter-spacing:2px;cursor:pointer;border-radius:4px;transition:all .18s}
+.btn:hover{background:rgba(0,195,235,.2);border-color:rgba(0,195,235,.5)}
+#sc{top:20px;left:256px}
+input[type=range]{display:block;width:115px;margin-top:6px;accent-color:#00bbd0;cursor:pointer}
+#sv{font-size:14px;color:#5a8898;margin-top:3px}
+#pc{top:20px;right:20px;min-width:162px}
+#pv{font-size:16px;color:#5a8898;margin-top:3px}
+.track{height:2px;background:rgba(255,255,255,.05);border-radius:1px;margin-top:9px}
+.fill{height:100%;background:linear-gradient(90deg,#00eebb,#0099ff);border-radius:1px}
+#lc{bottom:20px;right:20px}
+.li{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:10px;color:#3d6070}
+.ld{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+#ht{bottom:20px;left:20px;font-size:9px;color:#172f3a;line-height:2;letter-spacing:1.5px;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <div class="card" id="mp">
+    <div class="micro">Active Mode</div>
+    <div id="mn">TRANSMITTER</div>
+    <div id="md">oscillating dipole · radiates EM wave</div>
+    <button class="btn" onclick="toggleMode()" id="mb">SWITCH TO RECEIVER →</button>
+  </div>
+  <div class="card" id="sc">
+    <div class="micro">Speed</div>
+    <input type="range" id="spd" min="0.1" max="3" value="1" step="0.1" oninput="document.getElementById('sv').textContent=parseFloat(this.value).toFixed(1)+'×'">
+    <div id="sv">1.0×</div>
+  </div>
+  <div class="card" id="pc">
+    <div class="micro">Phase</div>
+    <div id="pv">t = 0.00 T</div>
+    <div class="track"><div class="fill" id="bar" style="width:0%"></div></div>
+  </div>
+  <div class="card" id="lc">
+    <div class="micro">Legend</div>
+    <div class="li"><div class="ld" style="background:#00eeff"></div>E field upward (+Y)</div>
+    <div class="li"><div class="ld" style="background:#ff22cc"></div>E field downward (−Y)</div>
+    <div class="li"><div class="ld" style="background:#ff8833"></div>Positive charge (+)</div>
+    <div class="li"><div class="ld" style="background:#3388ff"></div>Negative charge (−)</div>
+    <div class="li"><div class="ld" style="background:#ffdd00"></div>Current flow</div>
+  </div>
+  <div id="ht">DRAG  · Orbit<br>SCROLL  · Zoom<br>MODE  · TX / RX</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+const W=()=>window.innerWidth,H=()=>window.innerHeight;
+const renderer=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(W(),H());
+renderer.setClearColor(0x030810);
+
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(52,W()/H(),0.1,300);
+const sph={theta:Math.PI*.32,phi:1.06,r:13};
+function setCam(){
+  camera.position.setFromSpherical(new THREE.Spherical(sph.r,sph.phi,sph.theta));
+  camera.lookAt(0,0,0);
+}
+setCam();
+
+const cv=document.getElementById('c');
+let drag=false,px=0,py=0;
+cv.addEventListener('mousedown',e=>{drag=true;px=e.clientX;py=e.clientY;});
+cv.addEventListener('mouseup',()=>drag=false);
+cv.addEventListener('mouseleave',()=>drag=false);
+cv.addEventListener('mousemove',e=>{
+  if(!drag)return;
+  sph.theta-=(e.clientX-px)*.006;
+  sph.phi=THREE.MathUtils.clamp(sph.phi+(e.clientY-py)*.006,.12,1.5);
+  px=e.clientX;py=e.clientY;setCam();
+});
+cv.addEventListener('wheel',e=>{
+  sph.r=THREE.MathUtils.clamp(sph.r+e.deltaY*.014,5,28);setCam();
+},{passive:true});
+let t0c=null;
+cv.addEventListener('touchstart',e=>{t0c=e.touches[0];},{passive:true});
+cv.addEventListener('touchmove',e=>{
+  if(!t0c)return;e.preventDefault();
+  sph.theta-=(e.touches[0].clientX-t0c.clientX)*.006;
+  sph.phi=THREE.MathUtils.clamp(sph.phi+(e.touches[0].clientY-t0c.clientY)*.006,.12,1.5);
+  t0c=e.touches[0];setCam();
+},{passive:false});
+cv.addEventListener('touchend',()=>{t0c=null;},{passive:true});
+window.addEventListener('resize',()=>{
+  camera.aspect=W()/H();camera.updateProjectionMatrix();renderer.setSize(W(),H());
+});
+
+scene.add(new THREE.AmbientLight(0x0a1c2e,1.1));
+const ptL=new THREE.PointLight(0x4488ee,.5,16);
+scene.add(ptL);
+
+{
+  const N=600,p=new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    const th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1),r=50+Math.random()*50;
+    p[i*3]=r*Math.sin(ph)*Math.cos(th);p[i*3+1]=r*Math.cos(ph);p[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+  }
+  const sg=new THREE.BufferGeometry();
+  sg.setAttribute('position',new THREE.BufferAttribute(p,3));
+  scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0x2a4455,size:.13})));
+}
+
+const disc=new THREE.Mesh(new THREE.CircleGeometry(15,72),
+  new THREE.MeshBasicMaterial({color:0x001520,transparent:true,opacity:.28,side:THREE.DoubleSide}));
+disc.rotation.x=Math.PI/2;scene.add(disc);
+
+const gridH=new THREE.GridHelper(30,60,0x001e2e,0x000e18);
+gridH.material.transparent=true;gridH.material.opacity=.45;scene.add(gridH);
+
+const AL=1.05,AR=.042,GAP=.13;
+const antMat=new THREE.MeshStandardMaterial({color:0xbbc4cc,metalness:.88,roughness:.1,emissive:0x0d1825});
+const mkArm=s=>{
+  const a=new THREE.Mesh(new THREE.CylinderGeometry(AR,AR,AL,14),antMat);
+  a.position.y=s*(GAP+AL/2);scene.add(a);
+  const c=new THREE.Mesh(new THREE.SphereGeometry(AR,10,6),antMat);
+  c.position.y=s*(GAP+AL);scene.add(c);
+};
+mkArm(+1);mkArm(-1);
+
+const fpMat=new THREE.MeshBasicMaterial({color:0xffc820});
+const fpMesh=new THREE.Mesh(new THREE.SphereGeometry(.085,10,8),fpMat);
+scene.add(fpMesh);
+
+const NQ=10;
+const qMesh=new THREE.InstancedMesh(
+  new THREE.SphereGeometry(.052,8,6),
+  new THREE.MeshBasicMaterial({color:0xffffff}),
+  NQ*2
+);
+qMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+qMesh.frustumCulled=false;scene.add(qMesh);
+const qDum=new THREE.Object3D(),qC=new THREE.Color();
+
+const NC=14;
+const cMesh=new THREE.InstancedMesh(
+  new THREE.SphereGeometry(.030,6,4),
+  new THREE.MeshBasicMaterial({color:0xffffff}),
+  NC
+);
+cMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+cMesh.frustumCulled=false;scene.add(cMesh);
+const cDum=new THREE.Object3D(),cCol=new THREE.Color();
+
+const GN=36,GS=.48,NA=GN*GN;
+const aP=new Float32Array(NA*6),aC=new Float32Array(NA*6);
+const fGeo=new THREE.BufferGeometry();
+const aPa=new THREE.BufferAttribute(aP,3);aPa.setUsage(THREE.DynamicDrawUsage);
+const aCa=new THREE.BufferAttribute(aC,3);aCa.setUsage(THREE.DynamicDrawUsage);
+fGeo.setAttribute('position',aPa);fGeo.setAttribute('color',aCa);
+scene.add(new THREE.LineSegments(fGeo,new THREE.LineBasicMaterial({vertexColors:true})));
+
+const NRINGS=6,OMEGA=1.8,K=1.8,T_P=2*Math.PI/OMEGA;
+const rings=Array.from({length:NRINGS},()=>{
+  const pts=[];
+  for(let j=0;j<=72;j++){const a=j/72*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a),0,Math.sin(a)));}
+  const rg=new THREE.BufferGeometry().setFromPoints(pts);
+  const rm=new THREE.LineBasicMaterial({color:0x004466,transparent:true,opacity:.55});
+  const r=new THREE.Line(rg,rm);scene.add(r);return{obj:r,mat:rm};
+});
+
+const rxArrow=new THREE.ArrowHelper(
+  new THREE.Vector3(-1,0,0),new THREE.Vector3(8.5,0,0),2.8,0xff8833,.65,.28
+);
+rxArrow.visible=false;scene.add(rxArrow);
+
+let mode='TX';
+function toggleMode(){
+  mode=mode==='TX'?'RX':'TX';
+  const tx=mode==='TX';
+  document.getElementById('mn').textContent=tx?'TRANSMITTER':'RECEIVER';
+  document.getElementById('mn').style.color=tx?'#00eebb':'#ff7733';
+  document.getElementById('mn').style.textShadow=tx?'0 0 18px rgba(0,238,187,.35)':'0 0 18px rgba(255,119,51,.35)';
+  document.getElementById('md').textContent=tx?'oscillating dipole · radiates EM wave':'incoming plane wave · induced currents';
+  document.getElementById('mb').textContent=tx?'SWITCH TO RECEIVER →':'SWITCH TO TRANSMITTER →';
+  rings.forEach(r=>{r.obj.visible=tx;});
+  rxArrow.visible=!tx;
+}
+
+function ss(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
+
+function fieldTX(x,z,t){
+  const r=Math.sqrt(x*x+z*z);
+  if(r<.40)return 0;
+  return Math.sin(OMEGA*t-K*r)*2.2/(0.5+r*.46)*ss(.38,.75,r);
+}
+function fieldRX(x,z,t){return .85*Math.sin(K*x+OMEGA*t);}
+
+function updateArrows(t){
+  const half=(GN-1)*.5;
+  let idx=0;
+  for(let gi=0;gi<GN;gi++){
+    for(let gj=0;gj<GN;gj++,idx++){
+      const x=(gi-half)*GS,z=(gj-half)*GS;
+      let Ey=mode==='TX'?fieldTX(x,z,t):fieldRX(x,z,t);
+      Ey=Math.max(-1,Math.min(1,Ey));
+      const tip=Ey*.42,mag=Math.abs(Ey);
+      const b=idx*6,tt=b+3;
+      aP[b]=x;aP[b+1]=0;aP[b+2]=z;
+      aP[tt]=x;aP[tt+1]=tip;aP[tt+2]=z;
+      if(Ey>=0){
+        aC[b]=0;aC[b+1]=mag*.88;aC[b+2]=mag;
+        aC[tt]=0;aC[tt+1]=mag*.88;aC[tt+2]=mag;
+      }else{
+        aC[b]=mag;aC[b+1]=0;aC[b+2]=mag*.85;
+        aC[tt]=mag;aC[tt+1]=0;aC[tt+2]=mag*.85;
+      }
+    }
+  }
+  aPa.needsUpdate=true;aCa.needsUpdate=true;
+}
+
+function updateCharges(t){
+  const cs=-Math.cos(OMEGA*t),acs=Math.abs(cs);
+  for(let i=0;i<NQ;i++){
+    const frac=(i+.5)/NQ,alpha=acs*frac;
+    qDum.position.set(0,GAP+frac*AL,0);qDum.scale.setScalar(1);qDum.updateMatrix();
+    qMesh.setMatrixAt(i,qDum.matrix);
+    if(cs<0)qC.setRGB(alpha*.05,alpha*.22,alpha);
+    else    qC.setRGB(alpha,alpha*.38,alpha*.04);
+    qMesh.setColorAt(i,qC);
+    qDum.position.set(0,-(GAP+frac*AL),0);qDum.updateMatrix();
+    qMesh.setMatrixAt(NQ+i,qDum.matrix);
+    if(cs<0)qC.setRGB(alpha,alpha*.38,alpha*.04);
+    else    qC.setRGB(alpha*.05,alpha*.22,alpha);
+    qMesh.setColorAt(NQ+i,qC);
+  }
+  qMesh.instanceMatrix.needsUpdate=true;
+  if(qMesh.instanceColor)qMesh.instanceColor.needsUpdate=true;
+}
+
+function updateCurrent(t){
+  const curr=Math.sin(OMEGA*t),full=GAP+AL;
+  for(let i=0;i<NC;i++){
+    const ph=((i/NC+t*.36)%1+1)%1;
+    const y=curr>=0?(ph*2-1)*full:((1-ph)*2-1)*full;
+    const vis=Math.abs(y)>GAP*.72;
+    cDum.position.set(0,vis?y:1000,0);cDum.scale.setScalar(1);cDum.updateMatrix();
+    cMesh.setMatrixAt(i,cDum.matrix);
+    const br=Math.abs(curr)*.9;
+    cCol.setRGB(br,br*.84,br*.02);cMesh.setColorAt(i,cCol);
+  }
+  cMesh.instanceMatrix.needsUpdate=true;
+  if(cMesh.instanceColor)cMesh.instanceColor.needsUpdate=true;
+}
+
+function updateRings(t){
+  if(mode!=='TX'){rings.forEach(r=>{r.obj.visible=false;});return;}
+  const maxR=(GN-1)*GS*.5+1.5;
+  for(let i=0;i<NRINGS;i++){
+    const age=((t-(T_P/NRINGS)*i)%T_P+T_P)%T_P;
+    const rad=age;
+    if(rad<.18||rad>maxR){rings[i].obj.visible=false;continue;}
+    rings[i].obj.visible=true;
+    rings[i].obj.scale.setScalar(rad);
+    rings[i].mat.opacity=Math.max(0,.55-rad/maxR*.55);
+    rings[i].mat.color.setHSL(.56+.04*rad/maxR,.82,.3);
+  }
+}
+
+function updateGlow(t){
+  const cs=Math.abs(-Math.cos(OMEGA*t)),cur=Math.abs(Math.sin(OMEGA*t));
+  ptL.intensity=.2+cs*.5+cur*.2;
+  ptL.color.setHSL(cur>cs?.12:.6,.9,.55);
+  const br=.55+cs*.45;
+  fpMat.color.setRGB(br,br*.76,.1*cs);
+}
+
+function updateUI(t){
+  const frac=(t%T_P)/T_P;
+  document.getElementById('pv').textContent='t = '+frac.toFixed(2)+' T';
+  document.getElementById('bar').style.width=(frac*100).toFixed(1)+'%';
+}
+
+const clock=new THREE.Clock();
+let simT=0,lastRT=0;
+function animate(){
+  requestAnimationFrame(animate);
+  const rt=clock.getElapsedTime();
+  const spd=parseFloat(document.getElementById('spd').value);
+  simT+=(rt-lastRT)*spd;lastRT=rt;
+  updateArrows(simT);updateCharges(simT);
+  updateCurrent(simT);updateRings(simT);
+  updateGlow(simT);updateUI(simT);
+  renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>

@@ -1,0 +1,239 @@
+
+<h2 class="sr-only">Interactive phasor and wave visualization. Left panel: four color-coded phasors rotating in the complex plane, one per spatial sample. Right panel: the real-part wave profile with matching colored markers.</h2>
+
+<p style="font-size:13px;font-family:var(--font-mono);color:var(--color-text-secondary);margin:0 0 12px;line-height:1.6">
+  ψ(x,t) = Re[e<sup style="font-size:9px">i(kx−ωt)</sup>] = cos(kx−ωt) &nbsp;·&nbsp; all phasors co-rotate at ω, angular offset = k·Δx
+</p>
+
+<div style="display:flex;gap:1px;background:var(--color-border-tertiary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);overflow:hidden;margin-bottom:12px">
+  <canvas id="pc" style="display:block;background:var(--color-background-secondary)"></canvas>
+  <canvas id="wc" style="display:block;background:var(--color-background-secondary)"></canvas>
+</div>
+
+<div id="leg" style="display:flex;flex-wrap:wrap;gap:4px 20px;margin-bottom:14px"></div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 24px;margin-bottom:10px">
+  <div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--color-text-secondary);margin-bottom:4px">
+      <span>k (wavenumber)</span>
+      <span id="kv" style="color:var(--color-text-primary);font-family:var(--font-mono)">1.00</span>
+    </div>
+    <input type="range" id="ks" min="0.2" max="3" step="0.05" value="1" style="width:100%">
+  </div>
+  <div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--color-text-secondary);margin-bottom:4px">
+      <span>ω (angular frequency)</span>
+      <span id="wv" style="color:var(--color-text-primary);font-family:var(--font-mono)">1.00</span>
+    </div>
+    <input type="range" id="ws" min="0.2" max="4" step="0.1" value="1" style="width:100%">
+  </div>
+</div>
+
+<div style="display:flex;align-items:center;gap:14px;font-size:12px;color:var(--color-text-secondary)">
+  <button id="ppb" onclick="ppToggle()" style="font-size:12px;min-width:52px">Pause</button>
+  <span id="inf" style="font-family:var(--font-mono)"></span>
+</div>
+
+<script>
+(function(){
+  const COLS=['#D85A30','#1D9E75','#378ADD','#EF9F27'];
+  const XI=[0,Math.PI/2,Math.PI,3*Math.PI/2];
+  const XLAB=['x\u2081\u202f=\u202f0','x\u2082\u202f=\u202f\u03c0/2','x\u2083\u202f=\u202f\u03c0','x\u2084\u202f=\u202f3\u03c0/2'];
+
+  const legEl=document.getElementById('leg');
+  COLS.forEach((c,i)=>{
+    const d=document.createElement('div');
+    d.style.cssText='display:flex;align-items:center;gap:7px;font-size:12px';
+    d.innerHTML='<span style="width:10px;height:10px;border-radius:50%;background:'+c+';flex-shrink:0"></span>'+
+                '<span style="color:'+c+';font-family:var(--font-mono)">'+XLAB[i]+'</span>';
+    legEl.appendChild(d);
+  });
+
+  const DPR=Math.min(window.devicePixelRatio||1,2);
+  const PW=304,PH=318,WW=374,WH=318;
+
+  function mkC(id,w,h){
+    const c=document.getElementById(id);
+    c.width=w*DPR; c.height=h*DPR;
+    c.style.width=w+'px'; c.style.height=h+'px';
+    const x=c.getContext('2d'); x.scale(DPR,DPR); return x;
+  }
+  const pCtx=mkC('pc',PW,PH), wCtx=mkC('wc',WW,WH);
+
+  let k=1,om=1,t=0,paused=false,prev=null;
+
+  function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
+
+  function updInfo(){
+    const l=(2*Math.PI/k).toFixed(2),T=(2*Math.PI/om).toFixed(2),v=(om/k).toFixed(2);
+    document.getElementById('inf').textContent='\u03bb='+l+'  \u00b7  T='+T+'  \u00b7  v='+v;
+  }
+  updInfo();
+
+  document.getElementById('ks').oninput=function(){
+    k=+this.value; document.getElementById('kv').textContent=k.toFixed(2); updInfo();
+    if(paused)render();
+  };
+  document.getElementById('ws').oninput=function(){
+    om=+this.value; document.getElementById('wv').textContent=om.toFixed(2); updInfo();
+    if(paused)render();
+  };
+
+  window.ppToggle=function(){
+    paused=!paused;
+    document.getElementById('ppb').textContent=paused?'Play':'Pause';
+    if(!paused){prev=null;requestAnimationFrame(loop);}
+  };
+
+  function drawArr(ctx,x1,y1,x2,y2,col,lw){
+    const a=Math.atan2(y2-y1,x2-x1),h=10;
+    ctx.strokeStyle=col; ctx.lineWidth=lw;
+    ctx.beginPath(); ctx.moveTo(x1,y1);
+    ctx.lineTo(x2-h*.8*Math.cos(a),y2-h*.8*Math.sin(a));
+    ctx.stroke();
+    ctx.fillStyle=col;
+    ctx.beginPath();
+    ctx.moveTo(x2,y2);
+    ctx.lineTo(x2-h*Math.cos(a-.38),y2-h*Math.sin(a-.38));
+    ctx.lineTo(x2-h*Math.cos(a+.38),y2-h*Math.sin(a+.38));
+    ctx.closePath(); ctx.fill();
+  }
+
+  function axHead(ctx,x,y,dx,dy,col){
+    const h=7,w=4,nx=-dy,ny=dx;
+    ctx.fillStyle=col;
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(x-h*dx+w*nx,y-h*dy+w*ny);
+    ctx.lineTo(x-h*dx-w*nx,y-h*dy-w*ny);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function drawPhasor(){
+    const ctx=pCtx;
+    ctx.clearRect(0,0,PW,PH);
+    const tm=css('--color-text-secondary');
+    const bd=css('--color-border-tertiary');
+    const bd2=css('--color-border-secondary');
+    const fnt=css('--font-mono')||'monospace';
+    const cx=PW/2,cy=PH/2+2,R=108;
+
+    ctx.strokeStyle=bd; ctx.lineWidth=0.5;
+    for(let g=-2;g<=2;g++){
+      if(!g)continue;
+      ctx.beginPath(); ctx.moveTo(cx+g*R/2,0); ctx.lineTo(cx+g*R/2,PH); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0,cy+g*R/2); ctx.lineTo(PW,cy+g*R/2); ctx.stroke();
+    }
+
+    ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2);
+    ctx.strokeStyle=bd2; ctx.lineWidth=1; ctx.stroke();
+
+    ctx.strokeStyle=tm; ctx.lineWidth=0.5;
+    ctx.beginPath(); ctx.moveTo(8,cy); ctx.lineTo(PW-8,cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx,8); ctx.lineTo(cx,PH-8); ctx.stroke();
+    axHead(ctx,PW-8,cy,1,0,tm);
+    axHead(ctx,cx,8,0,-1,tm);
+
+    ctx.fillStyle=tm; ctx.textBaseline='alphabetic';
+    ctx.font='11px '+fnt;
+    ctx.textAlign='left'; ctx.fillText('Re',PW-22,cy-7);
+    ctx.textAlign='center'; ctx.fillText('Im',cx+20,20);
+    ctx.font='10px '+fnt;
+    ctx.fillText('+i',cx,cy-R-8);
+    ctx.fillText('\u2212i',cx,cy+R+14);
+    ctx.textAlign='left'; ctx.fillText('+1',cx+R+4,cy-2);
+    ctx.textAlign='right'; ctx.fillText('\u22121',cx-R-4,cy-2);
+
+    XI.forEach((xi,i)=>{
+      const ph=k*xi-om*t;
+      const px=cx+R*Math.cos(ph);
+      const py=cy-R*Math.sin(ph);
+      const col=COLS[i];
+      ctx.setLineDash([3,5]); ctx.strokeStyle=col+'88'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(px,cy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(px,cy,3.5,0,Math.PI*2); ctx.fillStyle=col; ctx.fill();
+      drawArr(ctx,cx,cy,px,py,col,2.5);
+      ctx.beginPath(); ctx.arc(px,py,5,0,Math.PI*2); ctx.fillStyle=col; ctx.fill();
+    });
+
+    ctx.fillStyle=tm; ctx.font='10px '+fnt; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+    ctx.fillText('phasor plane',8,13);
+    const wt=(om*t%(Math.PI*2));
+    ctx.fillText('\u03c9t = '+(wt<0?wt+Math.PI*2:wt).toFixed(2)+' rad',8,PH-8);
+  }
+
+  function drawWave(){
+    const ctx=wCtx;
+    ctx.clearRect(0,0,WW,WH);
+    const tm=css('--color-text-secondary');
+    const bd=css('--color-border-tertiary');
+    const bd2=css('--color-border-secondary');
+    const fnt=css('--font-mono')||'monospace';
+    const L=38,Rp=WW-10,T=18,B=WH-30;
+    const pw=Rp-L,plotH=B-T,my=(T+B)/2;
+    const XM=2*Math.PI;
+    const tx=x=>L+x/XM*pw;
+    const ty=y=>my-y*plotH/2.5;
+
+    ctx.strokeStyle=bd; ctx.lineWidth=0.5;
+    [-1,0,1].forEach(y=>{const g=ty(y);ctx.beginPath();ctx.moveTo(L,g);ctx.lineTo(Rp,g);ctx.stroke();});
+    [0,.5,1,1.5,2].forEach(m=>{const g=tx(m*Math.PI);ctx.beginPath();ctx.moveTo(g,T);ctx.lineTo(g,B);ctx.stroke();});
+
+    ctx.strokeStyle=bd2; ctx.lineWidth=1.5;
+    ctx.beginPath();
+    for(let p=0;p<=500;p++){
+      const x=XM*p/500,gx=tx(x),gy=ty(Math.cos(k*x-om*t));
+      p?ctx.lineTo(gx,gy):ctx.moveTo(gx,gy);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle=tm; ctx.lineWidth=0.5;
+    ctx.beginPath(); ctx.moveTo(L,my); ctx.lineTo(Rp,my); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(L,T); ctx.lineTo(L,B); ctx.stroke();
+    axHead(ctx,Rp,my,1,0,tm);
+    axHead(ctx,L,T,0,-1,tm);
+
+    ctx.fillStyle=tm; ctx.font='11px '+fnt; ctx.textBaseline='alphabetic';
+    ctx.textAlign='left'; ctx.fillText('\u03c8',L+4,T+11);
+    ctx.textAlign='center'; ctx.fillText('x',Rp-3,my-6);
+
+    ctx.font='10px '+fnt; ctx.textAlign='right'; ctx.textBaseline='middle';
+    ctx.fillText('+1',L-4,ty(1));
+    ctx.fillText('\u22121',L-4,ty(-1));
+
+    const xlab=['0','\u03c0/2','\u03c0','3\u03c0/2','2\u03c0'];
+    [0,.5,1,1.5,2].forEach((m,j)=>{
+      const gx=tx(m*Math.PI);
+      ctx.fillStyle=tm; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+      ctx.fillText(xlab[j],gx,B+14);
+      ctx.strokeStyle=tm; ctx.lineWidth=0.5;
+      ctx.beginPath(); ctx.moveTo(gx,my-3); ctx.lineTo(gx,my+3); ctx.stroke();
+    });
+
+    XI.forEach((xi,i)=>{
+      const yi=Math.cos(k*xi-om*t);
+      const gx=tx(xi),gy=ty(yi);
+      const col=COLS[i];
+      ctx.setLineDash([3,5]); ctx.strokeStyle=col+'80'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(gx,my); ctx.lineTo(gx,gy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(gx,gy,6,0,Math.PI*2); ctx.fillStyle=col; ctx.fill();
+    });
+
+    ctx.fillStyle=tm; ctx.font='10px '+fnt; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+    ctx.fillText('wave profile  \u03c8 vs x',L,12);
+  }
+
+  function render(){drawPhasor();drawWave();}
+
+  function loop(ts){
+    if(paused){prev=null;return;}
+    if(prev!==null)t+=(ts-prev)/1000;
+    prev=ts;
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>

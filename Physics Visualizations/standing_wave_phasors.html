@@ -1,0 +1,424 @@
+
+<div style="padding:.5rem 0">
+<div style="display:flex;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);overflow:hidden;width:fit-content;margin-bottom:9px">
+  <button id="btn0" style="padding:6px 16px;font-size:12px;border:none;border-right:0.5px solid var(--color-border-secondary);cursor:pointer;transition:all .15s">Opposite k · co-rotate</button>
+  <button id="btn1" style="padding:6px 16px;font-size:12px;border:none;cursor:pointer;transition:all .15s">Opposite ω · counter-rotate</button>
+</div>
+<div id="desc" style="font-size:10.5px;color:var(--color-text-secondary);margin:0 0 8px;font-family:var(--font-mono);line-height:1.6"></div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:7px;font-size:11px;color:var(--color-text-secondary)">
+  <span style="display:flex;align-items:center;gap:4px"><span style="width:12px;height:2px;background:#E24B4A;display:inline-block;border-radius:1px"></span>ψ₁</span>
+  <span style="display:flex;align-items:center;gap:4px"><span style="width:12px;height:2px;background:#378ADD;display:inline-block;border-radius:1px"></span>ψ₂</span>
+  <span style="display:flex;align-items:center;gap:4px"><span style="width:14px;height:2.5px;background:#1D9E75;display:inline-block;border-radius:1px"></span>Σ</span>
+  <span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#E07840;display:inline-block"></span>kx=π/4</span>
+  <span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#9B59B6;display:inline-block"></span>kx=π/3</span>
+</div>
+<div style="display:grid;grid-template-columns:1fr 1fr 1.1fr;gap:7px;align-items:start">
+  <div>
+    <p id="lbl1" style="font-size:10px;color:#E07840;margin:0 0 3px;text-align:center;font-family:var(--font-mono)">kx₁=π/4</p>
+    <canvas id="p1" style="display:block;width:100%;height:234px;border-radius:8px;border:0.5px solid var(--color-border-tertiary)"></canvas>
+  </div>
+  <div>
+    <p id="lbl2" style="font-size:10px;color:#9B59B6;margin:0 0 3px;text-align:center;font-family:var(--font-mono)">kx₂=π/3</p>
+    <canvas id="p2" style="display:block;width:100%;height:234px;border-radius:8px;border:0.5px solid var(--color-border-tertiary)"></canvas>
+  </div>
+  <div>
+    <p style="font-size:10px;color:var(--color-text-secondary);margin:0 0 3px;text-align:center">y(x,t) = 2cos(kx)cos(ωt)</p>
+    <canvas id="wv" style="display:block;width:100%;height:234px;border-radius:8px;border:0.5px solid var(--color-border-tertiary)"></canvas>
+  </div>
+</div>
+<div style="margin-top:6px">
+  <canvas id="tr" style="display:block;width:100%;height:58px;border-radius:8px;border:0.5px solid var(--color-border-tertiary)"></canvas>
+</div>
+<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:7px;font-size:13px;color:var(--color-text-secondary)">
+  <button id="playBtn" style="width:76px">⏸ Pause</button>
+  <button id="jumpBtn">→ T/4</button>
+  <button id="resetBtn">↺ Reset</button>
+  <label style="display:flex;align-items:center;gap:5px">Speed <input type="range" id="spdS" min="0.2" max="3" step="0.1" value="0.7" style="width:65px"> <span id="spdL">0.7×</span></label>
+  <span style="margin-left:auto;font-size:11px;font-family:monospace">ωt = <span id="wtD">0.00</span>π</span>
+</div>
+</div>
+<script>
+(function(){
+const DPR=devicePixelRatio||1;
+const dk=matchMedia('(prefers-color-scheme:dark)').matches;
+const C={
+  grid:dk?'rgba(255,255,255,.055)':'rgba(0,0,0,.048)',
+  axis:dk?'rgba(255,255,255,.20)':'rgba(0,0,0,.17)',
+  txt: dk?'rgba(255,255,255,.50)':'rgba(0,0,0,.44)',
+  r:'#E24B4A',b:'#378ADD',g:'#1D9E75',
+  ref:dk?'rgba(200,200,200,.36)':'rgba(55,55,55,.30)',
+  c1:'#E07840',c2:'#9B59B6',
+};
+const KX=[Math.PI/4,Math.PI/3];
+let mode=0,wt=0,playing=true,speed=0.7;
+
+function mkC(el){
+  const w=el.clientWidth,h=el.clientHeight;
+  el.width=Math.round(w*DPR);el.height=Math.round(h*DPR);
+  const ctx=el.getContext('2d');ctx.setTransform(DPR,0,0,DPR,0,0);
+  return{ctx,w,h};
+}
+function arw(ctx,x1,y1,x2,y2,col,lw,hs){
+  const dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy);
+  if(L<3)return;
+  const ux=dx/L,uy=dy/L;
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=lw;
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2-ux*hs*.45,y2-uy*hs*.45);ctx.stroke();
+  const a=Math.atan2(dy,dx);
+  ctx.beginPath();ctx.moveTo(x2,y2);
+  ctx.lineTo(x2-hs*Math.cos(a-.38),y2-hs*Math.sin(a-.38));
+  ctx.lineTo(x2-hs*Math.cos(a+.38),y2-hs*Math.sin(a+.38));
+  ctx.closePath();ctx.fill();
+}
+
+function drawP(ctx,w,h,kx,wt,mode,ac){
+  ctx.clearRect(0,0,w,h);
+  const cx=w/2,cy=h/2-2,A=Math.min(w,h)*.28;
+  const θ1=kx-wt,θ2=mode===0?-kx-wt:kx+wt;
+  const p1x=cx+A*Math.cos(θ1),p1y=cy-A*Math.sin(θ1);
+  const p2x=cx+A*Math.cos(θ2),p2y=cy-A*Math.sin(θ2);
+  const sx=cx+A*(Math.cos(θ1)+Math.cos(θ2));
+  const sy=cy-A*(Math.sin(θ1)+Math.sin(θ2));
+  const sMag=Math.hypot(sx-cx,sy-cy);
+  const cv=Math.abs(Math.cos(wt));
+
+  // zero-approach radial glow
+  if(cv<0.2){
+    const fade=1-cv/0.2;
+    const g2=ctx.createRadialGradient(cx,cy,0,cx,cy,A*1.3);
+    g2.addColorStop(0,`rgba(29,158,117,${0.07*fade})`);
+    g2.addColorStop(1,'rgba(29,158,117,0)');
+    ctx.fillStyle=g2;ctx.fillRect(0,0,w,h);
+  }
+
+  // unit circle
+  ctx.strokeStyle=C.grid;ctx.lineWidth=0.5;
+  ctx.beginPath();ctx.arc(cx,cy,A,0,2*Math.PI);ctx.stroke();
+
+  // sum locus circle (dashed) — constant for mode 0, collapses for mode 1
+  if(sMag>4){
+    ctx.strokeStyle=C.g;ctx.lineWidth=0.5;ctx.globalAlpha=0.13;ctx.setLineDash([2,5]);
+    ctx.beginPath();ctx.arc(cx,cy,sMag,0,2*Math.PI);ctx.stroke();
+    ctx.setLineDash([]);ctx.globalAlpha=1;
+  }
+
+  // axes
+  const ax=A+13;
+  ctx.strokeStyle=C.axis;ctx.lineWidth=0.7;
+  ctx.beginPath();ctx.moveTo(cx-ax,cy);ctx.lineTo(cx+ax,cy);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(cx,cy-ax);ctx.lineTo(cx,cy+ax);ctx.stroke();
+  ctx.fillStyle=C.txt;ctx.font='9px monospace';
+  ctx.textAlign='left';ctx.fillText('Re',cx+ax+2,cy+4);
+  ctx.textAlign='center';ctx.fillText('Im',cx,cy-ax-5);
+
+  if(mode===0){
+    // — CO-ROTATE —
+
+    // ghost t=0 start positions (the "starting angles" = ±kx)
+    ctx.setLineDash([2,4]);ctx.globalAlpha=0.22;ctx.lineWidth=1.4;
+    ctx.strokeStyle=C.r;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+A*Math.cos(kx),cy-A*Math.sin(kx));ctx.stroke();
+    ctx.strokeStyle=C.b;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+A*Math.cos(-kx),cy-A*Math.sin(-kx));ctx.stroke();
+    ctx.setLineDash([]);ctx.globalAlpha=1;
+
+    // CW sweep arcs (congruent = visually proves co-rotation)
+    if(wt>0.03){
+      const ar1=A*.37,ar2=A*.51;
+      ctx.strokeStyle=C.r;ctx.lineWidth=1.2;ctx.globalAlpha=0.58;
+      // ψ₁: canvas −kx → wt−kx (cc=false = CW)
+      ctx.beginPath();ctx.arc(cx,cy,ar1,-kx,wt-kx,false);ctx.stroke();
+      // ψ₂: canvas +kx → kx+wt (cc=false = CW)
+      ctx.strokeStyle=C.b;
+      ctx.beginPath();ctx.arc(cx,cy,ar2,kx,kx+wt,false);ctx.stroke();
+      ctx.globalAlpha=1;
+      ctx.font='9px monospace';ctx.textAlign='center';
+      ctx.fillStyle=C.r;
+      ctx.fillText('ωt',cx+(ar1+11)*Math.cos(wt/2-kx),cy+(ar1+11)*Math.sin(wt/2-kx));
+      ctx.fillStyle=C.b;
+      ctx.fillText('ωt',cx+(ar2+11)*Math.cos(kx+wt/2),cy+(ar2+11)*Math.sin(kx+wt/2));
+    }
+
+    // rigid gap arc 2kx (ψ₁ canvas=wt−kx, ψ₂ canvas=wt+kx, midpoint=wt)
+    const gR=A*.73;
+    ctx.strokeStyle=C.ref;ctx.lineWidth=1.1;
+    ctx.beginPath();ctx.arc(cx,cy,gR,wt-kx,wt+kx,false);ctx.stroke();
+    ctx.fillStyle=C.ref;ctx.font='8px monospace';ctx.textAlign='center';
+    ctx.fillText('2kx',cx+(gR+13)*Math.cos(wt),cy+(gR+13)*Math.sin(wt)+2);
+
+    // at ωt≈π/2: Im-axis symmetry glow + right-angle mark (sum⊥Re)
+    if(cv<0.18){
+      const fade=1-cv/0.18;
+      ctx.strokeStyle=C.g;ctx.lineWidth=1.5;ctx.globalAlpha=fade*.25;
+      ctx.beginPath();ctx.moveTo(cx,cy-ax);ctx.lineTo(cx,cy+ax);ctx.stroke();
+      ctx.globalAlpha=1;
+      const sq=7;
+      const sdx=sx-cx,sdy=sy-cy,sL=Math.hypot(sdx,sdy);
+      const nx=sL>1?sdx/sL:0,ny=sL>1?sdy/sL:1;
+      ctx.strokeStyle=C.g;ctx.lineWidth=1.1;ctx.globalAlpha=fade*.8;
+      ctx.beginPath();ctx.moveTo(cx+sq,cy);ctx.lineTo(cx+sq+sq*nx,cy+sq*ny);ctx.lineTo(cx+sq*nx,cy+sq*ny);ctx.stroke();
+      ctx.globalAlpha=1;
+    }
+
+  } else {
+    // — COUNTER-ROTATE —
+
+    // fixed bisector e^{ikx}
+    const bL=A+12;
+    ctx.strokeStyle=C.ref;ctx.lineWidth=1.2;ctx.setLineDash([3,4]);
+    ctx.beginPath();ctx.moveTo(cx-bL*Math.cos(kx),cy+bL*Math.sin(kx));ctx.lineTo(cx+bL*Math.cos(kx),cy-bL*Math.sin(kx));ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle=C.ref;ctx.font='8px monospace';ctx.textAlign='left';
+    ctx.fillText('e^{ikx}',cx+bL*Math.cos(kx)+2,cy-bL*Math.sin(kx)+3);
+
+    // ghost t=0: both phasors coincide at kx (single gray ghost)
+    ctx.setLineDash([2,4]);ctx.globalAlpha=0.22;ctx.lineWidth=1.4;
+    ctx.strokeStyle=dk?'#aaa':'#888';
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+A*Math.cos(kx),cy-A*Math.sin(kx));ctx.stroke();
+    ctx.setLineDash([]);ctx.globalAlpha=1;
+
+    // ωt arcs: ψ₁ CW from bisector, ψ₂ CCW from bisector
+    if(wt>0.03){
+      const ar1=A*.37,ar2=A*.51;
+      // ψ₁ CW: canvas −kx → wt−kx (cc=false)
+      ctx.strokeStyle=C.r;ctx.lineWidth=1.2;ctx.globalAlpha=0.58;
+      ctx.beginPath();ctx.arc(cx,cy,ar1,-kx,wt-kx,false);ctx.stroke();
+      // ψ₂ CCW: canvas −kx → −kx−wt (cc=true)
+      ctx.strokeStyle=C.b;
+      ctx.beginPath();ctx.arc(cx,cy,ar2,-kx,-kx-wt,true);ctx.stroke();
+      ctx.globalAlpha=1;
+      ctx.font='9px monospace';ctx.textAlign='center';
+      ctx.fillStyle=C.r;ctx.fillText('ωt',cx+(ar1+11)*Math.cos(-kx+wt/2),cy+(ar1+11)*Math.sin(-kx+wt/2));
+      ctx.fillStyle=C.b;ctx.fillText('ωt',cx+(ar2+11)*Math.cos(-kx-wt/2),cy+(ar2+11)*Math.sin(-kx-wt/2));
+    }
+
+    // at ωt≈π/2: anti-parallel bridge + π label
+    if(cv<0.18){
+      const fade=1-cv/0.18;
+      ctx.strokeStyle=C.g;ctx.lineWidth=1.5;ctx.globalAlpha=fade*.65;ctx.setLineDash([2,2]);
+      ctx.beginPath();ctx.moveTo(p1x,p1y);ctx.lineTo(p2x,p2y);ctx.stroke();
+      ctx.setLineDash([]);ctx.globalAlpha=1;
+      const mx=(p1x+p2x)/2,my=(p1y+p2y)/2;
+      const offx=cx-mx,offy=cy-my,offL=Math.hypot(offx,offy);
+      const ox=offL>1?(offx/offL)*10:0,oy=offL>1?(offy/offL)*10:0;
+      ctx.fillStyle=C.g;ctx.font='bold 10px monospace';ctx.textAlign='center';ctx.globalAlpha=fade*.9;
+      ctx.fillText('π',mx+ox,my+oy+3);ctx.globalAlpha=1;
+    }
+  }
+
+  // parallelogram ghost
+  ctx.strokeStyle=C.g;ctx.lineWidth=0.7;ctx.globalAlpha=0.1;ctx.setLineDash([2,3]);
+  ctx.beginPath();ctx.moveTo(p1x,p1y);ctx.lineTo(sx,sy);ctx.lineTo(p2x,p2y);ctx.stroke();
+  ctx.setLineDash([]);ctx.globalAlpha=1;
+
+  // Re projection drop
+  ctx.strokeStyle=ac;ctx.lineWidth=1.1;ctx.globalAlpha=0.28;ctx.setLineDash([2,3]);
+  ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx,cy);ctx.stroke();
+  ctx.setLineDash([]);ctx.globalAlpha=1;
+  ctx.fillStyle=ac;ctx.beginPath();ctx.arc(sx,cy,4.5,0,2*Math.PI);ctx.fill();
+
+  // phasor vectors (sum drawn first so others render on top)
+  arw(ctx,cx,cy,sx,sy,C.g,2.5,8);
+  arw(ctx,cx,cy,p1x,p1y,C.r,2,7);
+  arw(ctx,cx,cy,p2x,p2y,C.b,2,7);
+
+  // origin dot
+  ctx.fillStyle=C.axis;ctx.beginPath();ctx.arc(cx,cy,2.5,0,2*Math.PI);ctx.fill();
+
+  // Re[Σ] readout
+  const rv=2*Math.cos(kx)*Math.cos(wt);
+  ctx.fillStyle=C.txt;ctx.font='9px monospace';ctx.textAlign='center';
+  ctx.fillText('Re[Σ]='+(rv>=0?'+':'')+rv.toFixed(3),cx,h-4);
+  if(cv<0.025){
+    ctx.fillStyle=C.g;ctx.font='bold 10px monospace';ctx.textAlign='center';
+    ctx.fillText('Σ = 0',cx,13);
+  }
+}
+
+function drawW(ctx,w,h,wt){
+  ctx.clearRect(0,0,w,h);
+  const L=28,R=8,top=14,bot=20;
+  const pw=w-L-R,ph=h-top-bot;
+  const mid=top+ph/2;
+  const YR=2.3,SPAN=2*Math.PI;
+  const toX=kx=>L+(kx/SPAN)*pw;
+  const toY=y=>mid-(y/YR)*(ph/2);
+  const cw=Math.cos(wt);
+
+  // zero glow
+  if(Math.abs(cw)<0.18){
+    const fade=1-Math.abs(cw)/0.18;
+    const g=ctx.createLinearGradient(L,0,L+pw,0);
+    g.addColorStop(0,`rgba(29,158,117,${0.05*fade})`);
+    g.addColorStop(.5,`rgba(29,158,117,${0.12*fade})`);
+    g.addColorStop(1,`rgba(29,158,117,${0.05*fade})`);
+    ctx.fillStyle=g;ctx.fillRect(L,top,pw,ph);
+  }
+
+  // grid
+  ctx.strokeStyle=C.grid;ctx.lineWidth=0.5;
+  for(let i=0;i<=4;i++){const px=L+i*pw/4;ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,top+ph);ctx.stroke();}
+  for(const y of[-2,-1,0,1,2]){const py=toY(y);ctx.beginPath();ctx.moveTo(L,py);ctx.lineTo(L+pw,py);ctx.stroke();}
+  ctx.strokeStyle=C.axis;ctx.lineWidth=0.8;
+  ctx.beginPath();ctx.moveTo(L,mid);ctx.lineTo(L+pw,mid);ctx.stroke();
+
+  ctx.fillStyle=C.txt;ctx.font='8px monospace';
+  ctx.textAlign='center';
+  for(let i=0;i<=4;i++)ctx.fillText(['0','π/2','π','3π/2','2π'][i],L+i*pw/4,top+ph+13);
+  ctx.textAlign='right';
+  for(const y of[-2,-1,1,2])ctx.fillText(y,L-3,toY(y)+3);
+  ctx.textAlign='left';ctx.fillText('kx',L+pw+2,mid+4);
+
+  // envelope ±2|cos(kx)|
+  ctx.globalAlpha=0.14;ctx.setLineDash([3,5]);
+  for(const s of[1,-1]){
+    ctx.strokeStyle=C.g;ctx.lineWidth=0.8;
+    ctx.beginPath();
+    for(let i=0;i<=pw;i++){const kx=(i/pw)*SPAN;const y=s*2*Math.abs(Math.cos(kx));i===0?ctx.moveTo(L+i,toY(y)):ctx.lineTo(L+i,toY(y));}
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);ctx.globalAlpha=1;
+
+  // wave 2cos(kx)cos(ωt)
+  ctx.strokeStyle=C.g;ctx.lineWidth=2;
+  ctx.beginPath();
+  for(let i=0;i<=pw;i++){const kx=(i/pw)*SPAN;const y=2*Math.cos(kx)*cw;i===0?ctx.moveTo(L+i,toY(y)):ctx.lineTo(L+i,toY(y));}
+  ctx.stroke();
+
+  // markers at kx₁, kx₂
+  for(const[kx,col]of[[KX[0],C.c1],[KX[1],C.c2]]){
+    const mx=toX(kx),yv=2*Math.cos(kx)*cw,my=toY(yv);
+    ctx.strokeStyle=col;ctx.lineWidth=1;ctx.globalAlpha=0.3;ctx.setLineDash([3,4]);
+    ctx.beginPath();ctx.moveTo(mx,top);ctx.lineTo(mx,top+ph);ctx.stroke();
+    ctx.setLineDash([]);ctx.globalAlpha=1;
+    ctx.fillStyle=col;ctx.beginPath();ctx.arc(mx,my,5,0,2*Math.PI);ctx.fill();
+    ctx.strokeStyle=col;ctx.lineWidth=0.8;ctx.globalAlpha=0.22;
+    ctx.beginPath();ctx.moveTo(mx,my);ctx.lineTo(mx,mid);ctx.stroke();
+    ctx.globalAlpha=0.44;ctx.fillStyle=col;
+    ctx.beginPath();ctx.arc(mx,mid,3.2,0,2*Math.PI);ctx.fill();ctx.globalAlpha=1;
+  }
+
+  ctx.fillStyle=C.txt;ctx.font='8px monospace';ctx.textAlign='right';
+  ctx.fillText('ωt='+(wt/Math.PI).toFixed(2)+'π',L+pw-2,top+11);
+  if(Math.abs(cw)<0.04){
+    ctx.fillStyle=C.g;ctx.font='bold 9px monospace';ctx.textAlign='center';
+    ctx.fillText('y = 0 everywhere',L+pw/2,top+26);
+  }
+}
+
+function drawTrace(ctx,w,h,wt){
+  ctx.clearRect(0,0,w,h);
+  const L=34,R=8,top=7,bot=16;
+  const pw=w-L-R,ph=h-top-bot;
+  const mid=top+ph/2;
+  const SPAN=2*Math.PI;
+  const toX=t=>L+(t/SPAN)*pw;
+  const toY=y=>mid-(y/2.1)*(ph/2);
+
+  // zero-crossing columns at T/4 and 3T/4
+  for(const[t,lbl]of[[Math.PI/2,'T/4'],[3*Math.PI/2,'3T/4']]){
+    const tx=toX(t);
+    ctx.fillStyle=C.g;ctx.globalAlpha=0.07;ctx.fillRect(tx-1.5,top,3,ph);ctx.globalAlpha=1;
+    ctx.strokeStyle=C.g;ctx.lineWidth=0.8;ctx.globalAlpha=0.3;ctx.setLineDash([2,3]);
+    ctx.beginPath();ctx.moveTo(tx,top);ctx.lineTo(tx,top+ph);ctx.stroke();
+    ctx.setLineDash([]);ctx.globalAlpha=1;
+    ctx.fillStyle=C.g;ctx.font='7px monospace';ctx.textAlign='center';ctx.globalAlpha=0.6;
+    ctx.fillText(lbl,tx,top+ph+14);ctx.globalAlpha=1;
+  }
+
+  // Re axis
+  ctx.strokeStyle=C.axis;ctx.lineWidth=0.5;
+  ctx.beginPath();ctx.moveTo(L,mid);ctx.lineTo(L+pw,mid);ctx.stroke();
+
+  // curve: 2cos(kx₁)cos(ωt) — orange
+  ctx.strokeStyle=C.c1;ctx.lineWidth=1.6;ctx.globalAlpha=0.72;
+  ctx.beginPath();
+  for(let i=0;i<=pw;i++){const t=(i/pw)*SPAN;const y=2*Math.cos(KX[0])*Math.cos(t);i===0?ctx.moveTo(L+i,toY(y)):ctx.lineTo(L+i,toY(y));}
+  ctx.stroke();ctx.globalAlpha=1;
+
+  // curve: 2cos(kx₂)cos(ωt) — purple
+  ctx.strokeStyle=C.c2;ctx.lineWidth=1.6;ctx.globalAlpha=0.72;
+  ctx.beginPath();
+  for(let i=0;i<=pw;i++){const t=(i/pw)*SPAN;const y=2*Math.cos(KX[1])*Math.cos(t);i===0?ctx.moveTo(L+i,toY(y)):ctx.lineTo(L+i,toY(y));}
+  ctx.stroke();ctx.globalAlpha=1;
+
+  // ωt cursor line
+  const cx=toX(wt);
+  ctx.strokeStyle=C.txt;ctx.lineWidth=1;ctx.globalAlpha=0.3;
+  ctx.beginPath();ctx.moveTo(cx,top);ctx.lineTo(cx,top+ph);ctx.stroke();ctx.globalAlpha=1;
+
+  // live dots on both curves
+  ctx.fillStyle=C.c1;ctx.beginPath();ctx.arc(cx,toY(2*Math.cos(KX[0])*Math.cos(wt)),3.5,0,2*Math.PI);ctx.fill();
+  ctx.fillStyle=C.c2;ctx.beginPath();ctx.arc(cx,toY(2*Math.cos(KX[1])*Math.cos(wt)),3.5,0,2*Math.PI);ctx.fill();
+
+  // axis labels
+  ctx.fillStyle=C.txt;ctx.font='8px monospace';
+  ctx.textAlign='right';ctx.fillText('Re[Σ]',L-3,mid+3);
+  ctx.textAlign='center';ctx.fillText('0',L,top+ph+14);
+  ctx.fillText('π',L+pw/2,top+ph+14);
+  ctx.fillText('2π',L+pw,top+ph+14);
+  ctx.textAlign='left';ctx.fillText('ωt',L+pw+2,mid+3);
+}
+
+let P1,P2,WV,TR;
+function draw(){
+  drawP(P1.ctx,P1.w,P1.h,KX[0],wt,mode,C.c1);
+  drawP(P2.ctx,P2.w,P2.h,KX[1],wt,mode,C.c2);
+  drawW(WV.ctx,WV.w,WV.h,wt);
+  drawTrace(TR.ctx,TR.w,TR.h,wt);
+  document.getElementById('wtD').textContent=(wt/Math.PI).toFixed(2);
+}
+
+const DESCS=[
+  'f=2cos(kx−ωt), g=2cos(−kx−ωt) — ψ₁ and ψ₂ co-rotate CW; rigid gap=2kx. Zero at ωt=π/2: both phasors symmetric about −Im → sum lies along Im → Re[Σ]=0 for any kx.',
+  'f=2cos(kx−ωt), g=2cos(kx+ωt) — ψ₁ CW, ψ₂ CCW; bisector e^{ikx} frozen. Zero at ωt=π/2: phasors π apart (anti-parallel) → Σ=0 exactly, for any kx.',
+];
+function setMode(m){
+  mode=m;
+  document.getElementById('desc').textContent=DESCS[m];
+  ['btn0','btn1'].forEach((id,i)=>{
+    const b=document.getElementById(id);
+    b.style.background=i===m?'var(--color-background-info)':'transparent';
+    b.style.color=i===m?'var(--color-text-info)':'var(--color-text-secondary)';
+    b.style.fontWeight=i===m?'500':'400';
+  });
+  document.getElementById('lbl1').textContent=m===0?'kx₁=π/4 · gap=π/2':'kx₁=π/4 · bisector 45°';
+  document.getElementById('lbl2').textContent=m===0?'kx₂=π/3 · gap=2π/3':'kx₂=π/3 · bisector 60°';
+  draw();
+}
+
+let prev=null;
+function anim(ts){
+  if(!prev)prev=ts;
+  const dt=Math.min((ts-prev)/1000,.05);prev=ts;
+  if(playing)wt=(wt+dt*speed)%(2*Math.PI);
+  draw();
+  requestAnimationFrame(anim);
+}
+document.getElementById('btn0').addEventListener('click',()=>setMode(0));
+document.getElementById('btn1').addEventListener('click',()=>setMode(1));
+document.getElementById('playBtn').addEventListener('click',function(){
+  playing=!playing;this.textContent=playing?'⏸ Pause':'▶ Play';
+});
+document.getElementById('jumpBtn').addEventListener('click',()=>{
+  wt=Math.PI/2;playing=false;
+  document.getElementById('playBtn').textContent='▶ Play';
+  draw();
+});
+document.getElementById('resetBtn').addEventListener('click',()=>{
+  wt=0;playing=false;
+  document.getElementById('playBtn').textContent='▶ Play';
+  draw();
+});
+document.getElementById('spdS').addEventListener('input',function(){
+  speed=parseFloat(this.value);
+  document.getElementById('spdL').textContent=speed.toFixed(1)+'×';
+});
+P1=mkC(document.getElementById('p1'));
+P2=mkC(document.getElementById('p2'));
+WV=mkC(document.getElementById('wv'));
+TR=mkC(document.getElementById('tr'));
+setMode(0);
+requestAnimationFrame(anim);
+})();
+</script>

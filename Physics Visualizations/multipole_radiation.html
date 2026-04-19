@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multipole Radiation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700&family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #020912;
+  font-family: 'Syne', system-ui, sans-serif;
+  color: #fff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+canvas#c { position: fixed; inset: 0; display: block; width: 100% !important; height: 100% !important; }
+
+/* ─── Top bar ─────────────────────────────────────────────── */
+#topbar {
+  position: fixed; top: 0; left: 0; right: 0;
+  display: flex; align-items: center; gap: 18px;
+  padding: 14px 22px;
+  background: linear-gradient(180deg, rgba(2,9,18,.97) 55%, transparent);
+  z-index: 20;
+}
+
+.ttl {
+  font-size: 13px; font-weight: 700; letter-spacing: 1.4px;
+  text-transform: uppercase; color: rgba(255,255,255,.75);
+  white-space: nowrap;
+}
+
+.sep { width: 1px; height: 18px; background: rgba(255,255,255,.1); flex-shrink: 0; }
+
+.btns { display: flex; gap: 6px; }
+
+.btn {
+  padding: 5px 15px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 3px;
+  background: rgba(255,255,255,.04);
+  color: rgba(255,255,255,.45);
+  font: 600 11px/1 'Syne', sans-serif;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+  white-space: nowrap;
+}
+.btn:hover { background: rgba(255,255,255,.09); color: rgba(255,255,255,.8); }
+.btn.on {
+  background: rgba(55,120,255,.18);
+  border-color: rgba(80,155,255,.45);
+  color: rgba(160,210,255,1);
+}
+
+#mode-desc {
+  margin-left: auto;
+  font: italic 11px/1 'IBM Plex Mono', monospace;
+  color: rgba(255,255,255,.28);
+  white-space: nowrap;
+}
+
+/* ─── Left panel ──────────────────────────────────────────── */
+#lpanel {
+  position: fixed; bottom: 20px; left: 20px;
+  display: flex; flex-direction: column; gap: 8px;
+  z-index: 20;
+}
+
+.card {
+  background: rgba(2,9,18,.85);
+  border: 1px solid rgba(255,255,255,.07);
+  border-left: 2px solid rgba(80,155,255,.28);
+  border-radius: 2px 6px 6px 2px;
+  padding: 10px 12px;
+  backdrop-filter: blur(14px);
+}
+
+.clabel {
+  font: 700 8px/1 'Syne', sans-serif;
+  letter-spacing: 1.5px; text-transform: uppercase;
+  color: rgba(255,255,255,.22); margin-bottom: 8px;
+}
+
+#patc { display: block; }
+
+.legend {
+  display: flex; gap: 10px; margin-top: 8px;
+}
+.li { display: flex; align-items: center; gap: 5px; }
+.li span { font: 10px/1 'IBM Plex Mono', monospace; color: rgba(255,255,255,.35); }
+.dot { width: 6px; height: 6px; border-radius: 50%; }
+
+#eqcard { text-align: center; }
+
+#eqtxt {
+  font: 500 13px/1.4 'IBM Plex Mono', monospace;
+  color: rgba(160,215,255,.9);
+}
+
+/* ─── Bottom-right hint ───────────────────────────────────── */
+#hint {
+  position: fixed; bottom: 20px; right: 20px;
+  font: 10px/2 'IBM Plex Mono', monospace;
+  color: rgba(255,255,255,.16);
+  text-align: right; z-index: 20;
+}
+
+/* ─── Mode flash ──────────────────────────────────────────── */
+#modeflash {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  font: 700 28px/1 'Syne', sans-serif;
+  letter-spacing: 3px; text-transform: uppercase;
+  color: rgba(160,215,255,.0);
+  pointer-events: none; z-index: 30;
+  transition: color .1s;
+}
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="topbar">
+  <span class="ttl">⟿ Multipole Radiation</span>
+  <div class="sep"></div>
+  <div class="btns">
+    <button class="btn on" data-m="0">Electric Dipole</button>
+    <button class="btn"    data-m="1">Linear Quadrupole</button>
+    <button class="btn"    data-m="2">Spinning Dipole</button>
+  </div>
+  <span id="mode-desc">oscillating ± pair · donut</span>
+</div>
+
+<div id="lpanel">
+  <div class="card">
+    <div class="clabel">Meridional Pattern Slice</div>
+    <canvas id="patc" width="112" height="112"></canvas>
+    <div class="legend">
+      <div class="li"><div class="dot" style="background:#ff6828"></div><span>E⁺ phase</span></div>
+      <div class="li"><div class="dot" style="background:#3a8fff"></div><span>E⁻ phase</span></div>
+    </div>
+  </div>
+  <div class="card" id="eqcard">
+    <div class="clabel">Power per Solid Angle</div>
+    <div id="eqtxt">dP/dΩ ∝ sin²θ</div>
+  </div>
+</div>
+
+<div id="hint">drag · rotate<br>scroll · zoom</div>
+<div id="modeflash"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════
+//  Renderer + Scene + Camera
+// ═══════════════════════════════════════════════════════════
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x020912, 1);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.05, 300);
+
+// ═══════════════════════════════════════════════════════════
+//  Camera orbit (manual spherical)
+// ═══════════════════════════════════════════════════════════
+const C = { r: 18, phi: 1.12, th: 0.68 };
+
+function posCamera() {
+  camera.position.set(
+    C.r * Math.sin(C.phi) * Math.sin(C.th),
+    C.r * Math.cos(C.phi),
+    C.r * Math.sin(C.phi) * Math.cos(C.th)
+  );
+  camera.lookAt(0, 0, 0);
+}
+posCamera();
+
+let drag = false, px = 0, py = 0;
+canvas.addEventListener('mousedown', e => { drag = true; px = e.clientX; py = e.clientY; });
+window.addEventListener('mouseup',   () => { drag = false; });
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  C.th  -= (e.clientX - px) * 0.0048;
+  C.phi  = Math.max(.05, Math.min(Math.PI - .05, C.phi - (e.clientY - py) * 0.0048));
+  px = e.clientX; py = e.clientY;
+  posCamera();
+});
+canvas.addEventListener('wheel', e => {
+  C.r = Math.max(5, Math.min(52, C.r * (1 + e.deltaY * 0.0012)));
+  posCamera();
+  e.preventDefault();
+}, { passive: false });
+
+// Touch
+let lastT = null;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) { drag = true; px = e.touches[0].clientX; py = e.touches[0].clientY; }
+  lastT = e.touches; e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchend',   () => { drag = false; lastT = null; });
+canvas.addEventListener('touchmove',  e => {
+  if (e.touches.length === 1 && drag) {
+    C.th  -= (e.touches[0].clientX - px) * .0048;
+    C.phi  = Math.max(.05, Math.min(Math.PI - .05, C.phi - (e.touches[0].clientY - py) * .0048));
+    px = e.touches[0].clientX; py = e.touches[0].clientY; posCamera();
+  } else if (e.touches.length === 2 && lastT?.length === 2) {
+    const d0 = Math.hypot(lastT[0].clientX - lastT[1].clientX, lastT[0].clientY - lastT[1].clientY);
+    const d1 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    C.r = Math.max(5, Math.min(52, C.r * (1 - (d1 - d0) * .009)));
+    posCamera();
+  }
+  lastT = e.touches; e.preventDefault();
+}, { passive: false });
+
+// ═══════════════════════════════════════════════════════════
+//  Lighting
+// ═══════════════════════════════════════════════════════════
+scene.add(new THREE.AmbientLight(0x1a2840, 2.0));
+const pl1 = new THREE.PointLight(0xff9060, 1.8, 5);
+const pl2 = new THREE.PointLight(0x5599ff, 1.8, 5);
+scene.add(pl1, pl2);
+
+// ═══════════════════════════════════════════════════════════
+//  Radiation shell shaders
+//  Physics: far-field E ~ amp(θ,φ) · cos(ωt − kr)
+//  ω = 2.5 rad/s,  k = 1.0 rad/unit  →  c = 2.5 unit/s
+// ═══════════════════════════════════════════════════════════
+const VERT = /* glsl */`
+  varying vec3 vN;
+  void main() {
+    // Sphere at origin, uniform scale → object normal == world normal direction
+    vN = normalize(normal);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const FRAG = /* glsl */`
+  varying vec3 vN;
+  uniform float uT;    // elapsed time (s)
+  uniform float uR;    // shell radius (units)
+  uniform int   uMode; // 0 dipole  1 quad  2 spin
+
+  const float OMEGA = 2.5;
+  const float K     = 1.0;   // wavenumber; c = ω/k = 2.5
+
+  void main() {
+    float cosT = vN.y;                              // cosθ (ŷ = dipole axis)
+    float sinT = sqrt(max(0.0, 1.0 - cosT*cosT));  // sinθ
+    float phi  = atan(vN.z, vN.x);
+
+    // --- Field amplitude (∝ √(dP/dΩ)) ---
+    float amp;
+    if (uMode == 0) {
+      // Electric dipole oscillating on ŷ: Eθ ~ sinθ
+      amp = sinT;
+    } else if (uMode == 1) {
+      // Linear quadrupole (+q -q -q +q on ŷ): Eθ ~ sinθ cosθ
+      amp = abs(sinT * cosT) * 2.0;
+    } else {
+      // Rotating dipole in xz-plane: amplitude envelope ~ √((1+cos²θ)/2)
+      // phase twists in φ (helical wavefront, circularly polarised)
+      amp = sqrt((1.0 + cosT*cosT) * 0.5);
+    }
+
+    // --- Travelling-wave phase (+ helical twist for mode 2) ---
+    float phase;
+    if (uMode == 2) {
+      phase = cos(OMEGA * uT - K * uR - phi);  // helical
+    } else {
+      phase = cos(OMEGA * uT - K * uR);
+    }
+
+    // Sharp null gate: zeroes out aggressively near null directions/planes
+    float ampGated = pow(amp, 1.6) * smoothstep(0.08, 0.22, amp);
+    float field = ampGated * phase;
+
+    // --- Radial & proximity fades ---
+    float rfade  = 1.0 / (1.0 + uR * 0.15);
+    float infade = smoothstep(0.15, 1.3, uR);
+
+    // --- Colour: warm = E+, cool = E- ---
+    vec3 warmCol = vec3(1.0, 0.40, 0.14);
+    vec3 coolCol = vec3(0.18, 0.52, 1.0);
+    vec3 col     = field > 0.0 ? warmCol * field : coolCol * (-field);
+
+    // Budget: N shells × 1 face (FrontSide) × alpha_max ≤ 0.75
+    // N=5, so alpha_max = 0.75/5 = 0.15
+    float alpha  = abs(field) * rfade * infade * 0.55;
+    alpha        = clamp(alpha, 0.0, 0.15);
+
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+// ═══════════════════════════════════════════════════════════
+//  Shell pool: N_SH expanding spheres, wrapping at MAX_R
+// ═══════════════════════════════════════════════════════════
+const N_SH   = 5;
+const MAX_R  = 14.0;
+const C_WAVE = 2.5;
+
+const sGeo = new THREE.SphereGeometry(1, 64, 32);
+const shells = [];
+
+for (let i = 0; i < N_SH; i++) {
+  const initR = (i / N_SH) * MAX_R;
+  const mat = new THREE.ShaderMaterial({
+    vertexShader:   VERT,
+    fragmentShader: FRAG,
+    uniforms: {
+      uT:    { value: 0     },
+      uR:    { value: initR },
+      uMode: { value: 0     },
+    },
+    transparent: true,
+    depthWrite:  false,
+    depthTest:   false,
+    blending:    THREE.AdditiveBlending,
+    side:        THREE.FrontSide,
+  });
+  const mesh = new THREE.Mesh(sGeo, mat);
+  scene.add(mesh);
+  shells.push({ mesh, mat, r: initR });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  Reference geometry
+// ═══════════════════════════════════════════════════════════
+// ŷ axis line (always visible)
+scene.add(new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, -3, 0), new THREE.Vector3(0, 3, 0)
+  ]),
+  new THREE.LineBasicMaterial({ color: 0x2a5599, transparent: true, opacity: .32 })
+));
+
+// NULL indicator: axis caps (dipole mode — nulls at ±ŷ)
+const nullCapMat = new THREE.MeshBasicMaterial({ color: 0x334466, transparent: true, opacity: .18 });
+const nullCapN = new THREE.Mesh(new THREE.CircleGeometry(.55, 32), nullCapMat);
+const nullCapS = new THREE.Mesh(new THREE.CircleGeometry(.55, 32), nullCapMat);
+nullCapN.position.y =  12.5; nullCapN.rotation.x = Math.PI / 2;
+nullCapS.position.y = -12.5; nullCapS.rotation.x = Math.PI / 2;
+const nullAxisGrp = new THREE.Group();
+nullAxisGrp.add(nullCapN, nullCapS);
+scene.add(nullAxisGrp);
+
+// NULL indicator: equatorial disc (quadrupole mode — null at θ=π/2)
+const nullDiscMat = new THREE.MeshBasicMaterial({
+  color: 0x223355, transparent: true, opacity: .10, side: THREE.DoubleSide
+});
+const nullDiscMesh = new THREE.Mesh(new THREE.CircleGeometry(13, 64), nullDiscMat);
+nullDiscMesh.rotation.x = Math.PI / 2;
+// Thin ring border on the equatorial null plane
+const nullRingMat = new THREE.LineBasicMaterial({ color: 0x3a6688, transparent: true, opacity: .38 });
+const nullRingPts = [];
+for (let i = 0; i <= 128; i++) {
+  const a = (i / 128) * 2 * Math.PI;
+  nullRingPts.push(new THREE.Vector3(Math.cos(a) * 13, 0, Math.sin(a) * 13));
+}
+const nullRingLine = new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints(nullRingPts), nullRingMat
+);
+const nullEquatGrp = new THREE.Group();
+nullEquatGrp.add(nullDiscMesh, nullRingLine);
+scene.add(nullEquatGrp);
+nullEquatGrp.visible = false;
+
+// ═══════════════════════════════════════════════════════════
+//  Source geometry helpers
+// ═══════════════════════════════════════════════════════════
+function mkCharge(isNeg) {
+  const color    = isNeg ? 0x2266ff : 0xff5520;
+  const emissive = isNeg ? 0x0f3bcc : 0xcc2800;
+  const mat = new THREE.MeshPhongMaterial({
+    color, emissive, emissiveIntensity: .35, shininess: 90
+  });
+  return new THREE.Mesh(new THREE.SphereGeometry(.22, 22, 14), mat);
+}
+
+// --- Mode 0: Electric Dipole ---
+const dipGrp = new THREE.Group();
+const dP = mkCharge(false); // +q
+const dM = mkCharge(true);  // −q
+dipGrp.add(dP, dM);
+scene.add(dipGrp);
+
+// --- Mode 1: Linear Quadrupole (+q −q −q +q on ŷ) ---
+const quadGrp  = new THREE.Group();
+const qBases   = [1.55, 0.52, -0.52, -1.55];
+const qIsNeg   = [false, true, true, false];
+const qMeshes  = qBases.map((y, i) => {
+  const m = mkCharge(qIsNeg[i]);
+  m.position.y = y;
+  quadGrp.add(m);
+  return m;
+});
+scene.add(quadGrp);
+quadGrp.visible = false;
+
+// --- Mode 2: Spinning Dipole ---
+const spinGrp = new THREE.Group();
+const sP = mkCharge(false);
+const sM = mkCharge(true);
+spinGrp.add(sP, sM);
+scene.add(spinGrp);
+spinGrp.visible = false;
+
+const allGrps = [dipGrp, quadGrp, spinGrp];
+
+// ═══════════════════════════════════════════════════════════
+//  Mode data
+// ═══════════════════════════════════════════════════════════
+const MODES = [
+  { eq: 'dP/dΩ ∝ sin²θ',          desc: 'oscillating ± pair · donut' },
+  { eq: 'dP/dΩ ∝ sin²θ cos²θ',    desc: 'linear ± array · 4-lobe'    },
+  { eq: 'dP/dΩ ∝ ½(1 + cos²θ)',   desc: 'rotating dipole · brightened poles' },
+];
+
+let mode = 0;
+
+function setMode(m) {
+  mode = m;
+  allGrps.forEach((g, i) => g.visible = i === m);
+  shells.forEach(s => { s.mat.uniforms.uMode.value = m; });
+
+  // Show the right null-indicator geometry
+  // Mode 0 (dipole): nulls at ±ŷ poles → show axis caps
+  // Mode 1 (quadrupole): null equatorial plane → show equatorial disc
+  // Mode 2 (spinning): no nulls → hide both
+  nullAxisGrp.visible  = (m === 0);
+  nullEquatGrp.visible = (m === 1);
+
+  document.getElementById('eqtxt').textContent     = MODES[m].eq;
+  document.getElementById('mode-desc').textContent = MODES[m].desc;
+  drawPat(m);
+
+  const fl = document.getElementById('modeflash');
+  fl.textContent = ['Electric Dipole', 'Linear Quadrupole', 'Spinning Dipole'][m];
+  fl.style.color = 'rgba(160,215,255,.55)';
+  clearTimeout(fl._t);
+  fl._t = setTimeout(() => fl.style.color = 'rgba(160,215,255,.0)', 800);
+}
+
+document.querySelectorAll('.btn').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.btn').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    setMode(+b.dataset.m);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════
+//  2-D meridional pattern diagram
+// ═══════════════════════════════════════════════════════════
+const patCtx = document.getElementById('patc').getContext('2d');
+const [PW, PH] = [112, 112];
+const [PCX, PCY, PR] = [PW/2, PH/2, 42];
+
+function drawPat(m) {
+  patCtx.clearRect(0, 0, PW, PH);
+
+  // Faint guide rings
+  [.33, .67, 1].forEach(f => {
+    patCtx.beginPath();
+    patCtx.arc(PCX, PCY, PR * f, 0, 2 * Math.PI);
+    patCtx.strokeStyle = 'rgba(255,255,255,.05)';
+    patCtx.lineWidth = .5;
+    patCtx.stroke();
+  });
+
+  // Axis cross
+  patCtx.beginPath();
+  patCtx.moveTo(PCX, PCY - PR - 5); patCtx.lineTo(PCX, PCY + PR + 5);
+  patCtx.moveTo(PCX - PR - 5, PCY); patCtx.lineTo(PCX + PR + 5, PCY);
+  patCtx.strokeStyle = 'rgba(255,255,255,.07)';
+  patCtx.lineWidth = .5;
+  patCtx.stroke();
+
+  // Pattern curve
+  patCtx.beginPath();
+  for (let i = 0; i <= 360; i++) {
+    const θ = (i / 180) * Math.PI;
+    const st = Math.sin(θ), ct = Math.cos(θ);
+    let r;
+    if      (m === 0) r = st * st;
+    else if (m === 1) r = 4 * st * st * ct * ct;
+    else              r = (1 + ct * ct) / 2;
+
+    const x = PCX + r * PR * st;
+    const y = PCY - r * PR * ct;   // y-axis up
+    i === 0 ? patCtx.moveTo(x, y) : patCtx.lineTo(x, y);
+  }
+  patCtx.closePath();
+
+  const g = patCtx.createRadialGradient(PCX, PCY, 0, PCX, PCY, PR);
+  g.addColorStop(0, 'rgba(58,143,255,.28)');
+  g.addColorStop(1, 'rgba(58,143,255,.04)');
+  patCtx.fillStyle = g;
+  patCtx.fill();
+  patCtx.strokeStyle = 'rgba(100,188,255,.72)';
+  patCtx.lineWidth = 1.5;
+  patCtx.stroke();
+
+  // Labels
+  patCtx.font = '8px IBM Plex Mono, monospace';
+  patCtx.fillStyle = 'rgba(255,255,255,.22)';
+  patCtx.fillText('ŷ', PCX + 3, PCY - PR + 2);
+
+  // Draw null markers
+  patCtx.font = '7px IBM Plex Mono, monospace';
+  patCtx.fillStyle = 'rgba(120,170,255,.45)';
+  if (m === 0) {
+    // Null at poles (top and bottom of ŷ axis)
+    patCtx.fillText('null', PCX + 5, PCY - PR + 12);
+    patCtx.fillText('null', PCX + 5, PCY + PR + 2);
+  } else if (m === 1) {
+    // Null at poles AND equatorial plane (horizontal line)
+    patCtx.fillText('null', PCX + 5, PCY - PR + 12);
+    patCtx.fillText('null', PCX + 5, PCY + PR + 2);
+    // Draw null plane line
+    patCtx.beginPath();
+    patCtx.moveTo(PCX - PR - 4, PCY);
+    patCtx.lineTo(PCX + PR + 4, PCY);
+    patCtx.strokeStyle = 'rgba(100,160,255,.30)';
+    patCtx.setLineDash([2, 3]);
+    patCtx.lineWidth = 1;
+    patCtx.stroke();
+    patCtx.setLineDash([]);
+    patCtx.fillText('null plane', PCX - PR - 2, PCY - 3);
+  }
+}
+
+drawPat(0);
+
+// ═══════════════════════════════════════════════════════════
+//  Animation loop
+// ═══════════════════════════════════════════════════════════
+const clock = new THREE.Clock();
+
+(function animate() {
+  requestAnimationFrame(animate);
+
+  const dt = clock.getDelta();
+  const t  = clock.getElapsedTime();
+
+  // ── Advance shells ─────────────────────────────────────
+  shells.forEach(s => {
+    s.r += C_WAVE * dt;
+    if (s.r >= MAX_R) s.r -= MAX_R;
+    const r = Math.max(1e-4, s.r);
+    s.mesh.scale.setScalar(r);
+    s.mat.uniforms.uT.value = t;
+    s.mat.uniforms.uR.value = r;
+  });
+
+  // ── Source animation ───────────────────────────────────
+  const osc = Math.sin(t * 2.5);
+
+  if (mode === 0) {
+    // Electric dipole: ± charges oscillate on ŷ
+    dP.position.y =  osc * 0.68;
+    dM.position.y = -osc * 0.68;
+    pl1.position.copy(dP.position);
+    pl2.position.copy(dM.position);
+
+  } else if (mode === 1) {
+    // Linear quadrupole: outer charges breathe outward, inner inward
+    const Δ = osc * 0.38;
+    qMeshes[0].position.y = qBases[0] + Δ;
+    qMeshes[1].position.y = qBases[1] - Δ;
+    qMeshes[2].position.y = qBases[2] + Δ;
+    qMeshes[3].position.y = qBases[3] - Δ;
+    pl1.position.set(0, qMeshes[0].position.y, 0);
+    pl2.position.set(0, qMeshes[3].position.y, 0);
+
+  } else {
+    // Spinning dipole: ± charges rotate in xz-plane
+    const angle = t * 2.5;
+    const rad   = 0.68;
+    sP.position.set( Math.cos(angle) * rad, 0,  Math.sin(angle) * rad);
+    sM.position.set(-Math.cos(angle) * rad, 0, -Math.sin(angle) * rad);
+    pl1.position.copy(sP.position);
+    pl2.position.copy(sM.position);
+  }
+
+  renderer.render(scene, camera);
+})();
+
+// ═══════════════════════════════════════════════════════════
+//  Resize
+// ═══════════════════════════════════════════════════════════
+window.addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+</script>
+</body>
+</html>
