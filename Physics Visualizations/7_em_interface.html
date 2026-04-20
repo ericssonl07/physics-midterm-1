@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Polarized light at an interface</title>
+<style>
+  :root{
+    --bg:#020913;
+    --panel:rgba(4,14,28,.82);
+    --border:rgba(115,170,220,.22);
+    --text:#d9ecff;
+    --muted:rgba(196,220,245,.58);
+    --muted2:rgba(196,220,245,.32);
+    --incident:#1ed7ff;
+    --reflect:#ff9643;
+    --transmit:#4e97ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text)}
+  #c{display:block;width:100%;height:100%}
+  .panel{
+    position:fixed;
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:18px;
+    box-shadow:0 0 0 1px rgba(105,160,210,.05) inset, 0 18px 48px rgba(0,0,0,.28);
+    backdrop-filter:blur(12px);
+    -webkit-backdrop-filter:blur(12px);
+  }
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .eyebrow{font-size:12px;letter-spacing:.30em;color:var(--muted2);text-transform:uppercase}
+  .title{font-size:22px;font-weight:700;line-height:1.15;margin-top:4px}
+  .desc{font-size:13px;line-height:1.55;color:var(--muted);margin-top:8px;max-width:300px}
+  #intro{left:8px;top:14px;padding:14px 16px}
+  #controls{right:10px;top:14px;width:430px;padding:16px 18px}
+  .row{margin-bottom:14px}
+  .label{display:flex;justify-content:space-between;gap:14px;font-size:13px;color:var(--muted);margin-bottom:6px}
+  .label strong{color:var(--text);font-weight:700}
+  .ends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted2);margin-top:5px}
+  input[type="range"]{width:100%;accent-color:#41c8ff}
+  .playbar{display:flex;align-items:center;gap:10px;margin-top:4px}
+  button{
+    appearance:none;border:1px solid rgba(120,180,230,.28);background:rgba(255,255,255,.03);
+    color:var(--text);padding:8px 16px;border-radius:999px;font-size:13px;cursor:pointer
+  }
+  button:hover{background:rgba(255,255,255,.06)}
+  #sceneInfo{left:8px;bottom:12px;width:290px;padding:14px 16px}
+  .legendItem{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin:4px 0}
+  .sw{width:14px;height:14px;border-radius:50%}
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}
+  .metricLabel{font-size:12px;color:var(--muted2)}
+  .metricValue{font-size:14px;color:var(--text)}
+  #polWrap{right:10px;bottom:12px;width:390px;padding:14px 16px}
+  .polGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}
+  .polCard{padding:6px 6px 2px;border:1px solid rgba(255,255,255,.06);border-radius:12px;background:rgba(255,255,255,.02)}
+  .polCard .cap{text-align:center;font-size:12px;letter-spacing:.18em;text-transform:uppercase;margin-bottom:5px}
+  .polCanvas{width:100%;aspect-ratio:1/1;display:block}
+  #status{margin-top:10px;font-size:13px;color:var(--muted)}
+  #hint{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:rgba(198,220,240,.22);pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="intro" class="panel">
+  <div class="eyebrow mono">Three.js interactive</div>
+  <div class="title">Polarized light at an interface</div>
+  <div class="desc">The boundary is the horizontal plane <span class="mono">y = 0</span>. The incoming beam comes from the upper medium, reflects back into <span class="mono">n₁</span>, and refracts into <span class="mono">n₂</span>. The outgoing polarization states are built from the separate Fresnel <span class="mono">s</span> and <span class="mono">p</span> channels.</div>
+</div>
+
+<div id="controls" class="panel">
+  <div class="row">
+    <div class="label"><span>Incident angle from the normal</span><strong id="angleValue" class="mono">35.0°</strong></div>
+    <input id="angleSlider" type="range" min="0" max="80" step="0.1" value="35" />
+    <div class="ends"><span>0°</span><span>grazing</span></div>
+  </div>
+  <div class="row">
+    <div class="label"><span>Incoming relative phase Δϕ</span><strong id="phaseValue" class="mono">0.25π</strong></div>
+    <input id="phaseSlider" type="range" min="0" max="1.57079632679" step="0.002" value="0.78539816339" />
+    <div class="ends"><span>0 → linear</span><span>π/2 → circular</span></div>
+  </div>
+  <div class="row">
+    <div class="label"><span>Playback speed</span><strong id="speedValue" class="mono">1.00×</strong></div>
+    <input id="speedSlider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+    <div class="ends"><span>slow</span><span>fast</span></div>
+  </div>
+  <div class="row">
+    <div class="label"><span>Upper-medium index n₁</span><strong id="n1Value" class="mono">1.00</strong></div>
+    <input id="n1Slider" type="range" min="1.00" max="2.50" step="0.01" value="1.00" />
+    <div class="ends"><span>low</span><span>high</span></div>
+  </div>
+  <div class="row">
+    <div class="label"><span>Lower-medium index n₂</span><strong id="n2Value" class="mono">1.50</strong></div>
+    <input id="n2Slider" type="range" min="1.00" max="2.50" step="0.01" value="1.50" />
+    <div class="ends"><span>low</span><span>high</span></div>
+  </div>
+  <div class="playbar">
+    <button id="playBtn">Pause</button>
+    <div class="mono" style="font-size:13px;color:var(--muted)">state: <span id="timeValue">running</span></div>
+  </div>
+</div>
+
+<div id="sceneInfo" class="panel">
+  <div class="eyebrow mono">Scene</div>
+  <div class="legendItem"><span class="sw" style="background:#1ed7ff"></span> incident beam</div>
+  <div class="legendItem"><span class="sw" style="background:#ff9643"></span> reflected beam</div>
+  <div class="legendItem"><span class="sw" style="background:#4e97ff"></span> refracted beam</div>
+  <div class="legendItem"><span class="sw" style="background:#dbe9f5"></span> interface normal</div>
+  <div class="metrics mono">
+    <div><div class="metricLabel">θ<sub>t</sub></div><div class="metricValue" id="thetaT">22.5°</div></div>
+    <div><div class="metricLabel">n₁ → n₂</div><div class="metricValue" id="indices">1.00 → 1.50</div></div>
+    <div><div class="metricLabel">r<sub>s</sub>, r<sub>p</sub></div><div class="metricValue" id="reflCoef">-0.26, 0.14</div></div>
+    <div><div class="metricLabel">t<sub>s</sub>, t<sub>p</sub></div><div class="metricValue" id="tranCoef">0.74, 0.76</div></div>
+    <div><div class="metricLabel">Δϕ<sub>ref</sub></div><div class="metricValue" id="phaseRef">1.25π</div></div>
+    <div><div class="metricLabel">Δϕ<sub>tr</sub></div><div class="metricValue" id="phaseTr">0.25π</div></div>
+  </div>
+</div>
+
+<div id="polWrap" class="panel">
+  <div class="eyebrow mono">Polarization ellipses</div>
+  <div class="polGrid">
+    <div class="polCard">
+      <div class="cap" style="color:#1ed7ff">Incident</div>
+      <canvas id="polIn" class="polCanvas" width="160" height="160"></canvas>
+    </div>
+    <div class="polCard">
+      <div class="cap" style="color:#ff9643">Reflected</div>
+      <canvas id="polRe" class="polCanvas" width="160" height="160"></canvas>
+    </div>
+    <div class="polCard">
+      <div class="cap" style="color:#4e97ff">Refracted</div>
+      <canvas id="polTr" class="polCanvas" width="160" height="160"></canvas>
+    </div>
+  </div>
+  <div id="status">incoming: <strong style="color:var(--incident)">elliptical</strong> · reflected: <strong style="color:var(--reflect)">elliptical</strong> · refracted: <strong style="color:var(--transmit)">elliptical</strong></div>
+</div>
+
+<div id="hint" class="mono">drag to orbit · scroll to zoom</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const angleSlider = document.getElementById('angleSlider');
+  const phaseSlider = document.getElementById('phaseSlider');
+  const speedSlider = document.getElementById('speedSlider');
+  const n1Slider = document.getElementById('n1Slider');
+  const n2Slider = document.getElementById('n2Slider');
+  const angleValue = document.getElementById('angleValue');
+  const phaseValue = document.getElementById('phaseValue');
+  const speedValue = document.getElementById('speedValue');
+  const n1Value = document.getElementById('n1Value');
+  const n2Value = document.getElementById('n2Value');
+  const playBtn = document.getElementById('playBtn');
+  const timeValue = document.getElementById('timeValue');
+  const thetaTEl = document.getElementById('thetaT');
+  const reflCoefEl = document.getElementById('reflCoef');
+  const tranCoefEl = document.getElementById('tranCoef');
+  const phaseRefEl = document.getElementById('phaseRef');
+  const phaseTrEl = document.getElementById('phaseTr');
+  const indicesEl = document.getElementById('indices');
+  const statusEl = document.getElementById('status');
+
+  const COL = { incident:0x1ed7ff, reflect:0xff9643, transmit:0x4e97ff };
+  let n1 = 1.0, n2 = 1.5;
+  const omega = 2.15;
+  const lambda0 = 4.1;
+  const k0 = 2 * Math.PI / lambda0;
+  const L1 = 6.2;
+  const L2 = 7.0;
+  const fieldScale = 0.62;
+  const taperLen = 0.9;
+  const sHat = new THREE.Vector3(0,0,1);
+  const normalHat = new THREE.Vector3(0,-1,0);
+  const origin = new THREE.Vector3(0,0,0);
+  const temp = new THREE.Vector3();
+  const temp2 = new THREE.Vector3();
+  const temp3 = new THREE.Vector3();
+
+  let paused = false;
+  let speed = parseFloat(speedSlider.value);
+  let simT = 0;
+  let lastTS = null;
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x020913, 1);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(46, 1, 0.01, 200);
+  camera.position.set(8.6, 5.6, 7.4);
+
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.target.set(0.8, 0.0, 0.0);
+  controls.minDistance = 5;
+  controls.maxDistance = 24;
+
+  function resize(){
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const pt1 = new THREE.PointLight(0x49baff, 1.1, 30);
+  pt1.position.set(7,7,6);
+  const pt2 = new THREE.PointLight(0x3d6bff, 0.8, 28);
+  pt2.position.set(-6,-4,-10);
+  scene.add(pt1, pt2);
+
+  const starGeo = new THREE.BufferGeometry();
+  const starCount = 850;
+  const starPos = new Float32Array(starCount * 3);
+  for(let i=0;i<starCount;i++){
+    const r = 40 + Math.random()*90;
+    const th = Math.random()*Math.PI*2;
+    const ph = Math.acos(2*Math.random()-1);
+    starPos[i*3] = r*Math.sin(ph)*Math.cos(th);
+    starPos[i*3+1] = r*Math.cos(ph);
+    starPos[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos,3));
+  scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({color:0x18384d, size:0.18, transparent:true, opacity:0.7})));
+
+  const interfaceGroup = new THREE.Group();
+  scene.add(interfaceGroup);
+
+  const upperBlock = new THREE.Mesh(
+    new THREE.BoxGeometry(18, 1.4, 18),
+    new THREE.MeshBasicMaterial({color:0x0c2136, transparent:true, opacity:0.09, side:THREE.DoubleSide, depthWrite:false})
+  );
+  upperBlock.position.y = 0.72;
+  interfaceGroup.add(upperBlock);
+
+  const lowerBlock = new THREE.Mesh(
+    new THREE.BoxGeometry(18, 1.4, 18),
+    new THREE.MeshBasicMaterial({color:0x0a1731, transparent:true, opacity:0.18, side:THREE.DoubleSide, depthWrite:false})
+  );
+  lowerBlock.position.y = -0.72;
+  interfaceGroup.add(lowerBlock);
+
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(18,18),
+    new THREE.MeshBasicMaterial({color:0x12314a, transparent:true, opacity:0.28, side:THREE.DoubleSide, depthWrite:false})
+  );
+  plane.rotation.x = -Math.PI/2;
+  interfaceGroup.add(plane);
+
+  const planeEdge = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.PlaneGeometry(18,18)),
+    new THREE.LineBasicMaterial({color:0x2a5b78, transparent:true, opacity:0.65})
+  );
+  planeEdge.rotation.x = -Math.PI/2;
+  interfaceGroup.add(planeEdge);
+
+  const grid = new THREE.GridHelper(18, 18, 0x23536f, 0x123149);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.6;
+  interfaceGroup.add(grid);
+
+  const incidencePlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 8),
+    new THREE.MeshBasicMaterial({color:0x153149, transparent:true, opacity:0.08, side:THREE.DoubleSide, depthWrite:false})
+  );
+  incidencePlane.rotation.y = Math.PI/2;
+  incidencePlane.position.y = 0.2;
+  scene.add(incidencePlane);
+
+  const normalLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,-4.5,0), new THREE.Vector3(0,4.8,0)]),
+    new THREE.LineDashedMaterial({color:0xdbe9f5, dashSize:0.20, gapSize:0.12, transparent:true, opacity:0.55})
+  );
+  normalLine.computeLineDistances();
+  scene.add(normalLine);
+
+  const hitRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.16, 0.28, 48),
+    new THREE.MeshBasicMaterial({color:0xf1f8ff, transparent:true, opacity:0.48, side:THREE.DoubleSide, depthWrite:false})
+  );
+  hitRing.rotation.x = -Math.PI/2;
+  scene.add(hitRing);
+
+  function makeLabel(text, color){
+    const c = document.createElement('canvas');
+    c.width = 320; c.height = 110;
+    const ctx = c.getContext('2d');
+    const tex = new THREE.CanvasTexture(c);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false}));
+    spr.scale.set(2.3,0.8,1);
+    const obj = { canvas:c, ctx, tex, spr, color };
+    updateLabel(obj, text);
+    return obj;
+  }
+
+  function updateLabel(labelObj, text){
+    const { canvas:c, ctx, tex, color } = labelObj;
+    ctx.clearRect(0,0,c.width,c.height);
+    ctx.font = '600 28px ui-monospace, Menlo, monospace';
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, c.width/2, c.height/2);
+    tex.needsUpdate = true;
+  }
+
+  const lblN1 = makeLabel('n₁ = 1.00', '#9dc8df');
+  lblN1.spr.position.set(-5.8, 1.15, 4.8);
+  scene.add(lblN1.spr);
+  const lblN2 = makeLabel('n₂ = 1.50', '#86adff');
+  lblN2.spr.position.set(-5.8, -1.15, 4.8);
+  scene.add(lblN2.spr);
+
+  function makeBeam(color){
+    const group = new THREE.Group();
+    scene.add(group);
+
+    const centerGeom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const centerMat = new THREE.LineDashedMaterial({color, dashSize:0.18, gapSize:0.14, transparent:true, opacity:0.30});
+    const centerLine = new THREE.Line(centerGeom, centerMat);
+    centerLine.computeLineDistances();
+    group.add(centerLine);
+
+    const pathPts = new Float32Array(240 * 3);
+    const pathGeom = new THREE.BufferGeometry();
+    pathGeom.setAttribute('position', new THREE.BufferAttribute(pathPts, 3));
+    const pathLine = new THREE.Line(pathGeom, new THREE.LineBasicMaterial({color, transparent:true, opacity:0.94, blending:THREE.AdditiveBlending, depthWrite:false}));
+    group.add(pathLine);
+
+    const arrows = [];
+    for(let i=0;i<9;i++){
+      const ah = new THREE.ArrowHelper(new THREE.Vector3(1,0,0), new THREE.Vector3(), 0.5, color, 0.13, 0.07);
+      ah.line.material.transparent = true;
+      ah.cone.material.transparent = true;
+      const fade = i===0 ? 0.95 : 0.26 + 0.62*(1 - i/8);
+      ah.line.material.opacity = fade;
+      ah.cone.material.opacity = fade;
+      group.add(ah);
+      arrows.push(ah);
+    }
+
+    return { centerGeom, centerLine, pathGeom, pathPts, pathLine, arrows };
+  }
+
+  const beamI = makeBeam(COL.incident);
+  const beamR = makeBeam(COL.reflect);
+  const beamT = makeBeam(COL.transmit);
+
+  function wrapPhase(x){
+    const twoPi = 2*Math.PI;
+    x = ((x % twoPi) + twoPi) % twoPi;
+    return x;
+  }
+
+  function fmtPi(x){
+    return (wrapPhase(x) / Math.PI).toFixed(2) + 'π';
+  }
+
+  function smoothstep01(t){
+    t = Math.max(0, Math.min(1, t));
+    return t*t*(3 - 2*t);
+  }
+
+  function cplx(re, im=0){
+    return { re, im };
+  }
+
+  function cAbs(z){
+    return Math.hypot(z.re, z.im);
+  }
+
+  function cArg(z){
+    return Math.atan2(z.im, z.re);
+  }
+
+  function cDiv(a, b){
+    const d = b.re*b.re + b.im*b.im;
+    return { re:(a.re*b.re + a.im*b.im)/d, im:(a.im*b.re - a.re*b.im)/d };
+  }
+
+  function setBeamVisible(beam, visible){
+    beam.centerLine.visible = visible;
+    beam.pathLine.visible = visible;
+    beam.arrows.forEach(a => a.visible = visible);
+  }
+
+  function drawMessageCanvas(canvas, message, color){
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0,0,w,h);
+    const cx = w/2, cy = h/2, R = w*0.31;
+    ctx.strokeStyle = 'rgba(255,255,255,.09)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx-R-16, cy); ctx.lineTo(cx+R+16, cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy-R-16); ctx.lineTo(cx, cy+R+16); ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.font = '600 14px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(message, cx, cy);
+  }
+
+  function classify(aS, aP, deltaEff){
+    const ra = Math.abs(aS), rb = Math.abs(aP);
+    if(ra < 1e-4 || rb < 1e-4) return 'linear';
+    const d = wrapPhase(deltaEff);
+    if(Math.abs(d) < 0.05 || Math.abs(d-Math.PI) < 0.05 || Math.abs(d-2*Math.PI) < 0.05) return 'linear';
+    if(Math.abs(ra-rb) < 0.05 && Math.abs(d-Math.PI/2) < 0.08) return 'circular';
+    if(Math.abs(ra-rb) < 0.05 && Math.abs(d-3*Math.PI/2) < 0.08) return 'circular';
+    return 'elliptical';
+  }
+
+  function drawPolCanvas(canvas, color, aS, aP, deltaEff, timePhase){
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0,0,w,h);
+    const cx = w/2, cy = h/2, R = w*0.31;
+
+    ctx.strokeStyle = 'rgba(255,255,255,.09)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx-R-16, cy); ctx.lineTo(cx+R+16, cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy-R-16); ctx.lineTo(cx, cy+R+16); ctx.stroke();
+
+    ctx.fillStyle = 'rgba(190,215,238,.38)';
+    ctx.font = '10px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center'; ctx.fillText('s', cx, cy-R-8);
+    ctx.textAlign = 'left'; ctx.fillText('p', cx+R+6, cy+12);
+
+    ctx.strokeStyle = color + 'cc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const N = 200;
+    for(let i=0;i<=N;i++){
+      const t = i/N * Math.PI*2;
+      const x = cx + R * aP * Math.cos(t + deltaEff);
+      const y = cy - R * aS * Math.cos(t);
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+
+    const xNow = cx + R * aP * Math.cos(timePhase + deltaEff);
+    const yNow = cy - R * aS * Math.cos(timePhase);
+    ctx.strokeStyle = color + '55';
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(xNow,yNow); ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(xNow, yNow, 4.1, 0, Math.PI*2); ctx.fill();
+  }
+
+  function setCenterline(beam, a, b){
+    beam.centerGeom.setFromPoints([a,b]);
+    beam.centerLine.computeLineDistances();
+  }
+
+  function pointInMedium(y, allowedSign){
+    return allowedSign > 0 ? y >= -1e-7 : y <= 1e-7;
+  }
+
+  function clipSegmentToInterface(base, tip, allowedSign){
+    if(pointInMedium(tip.y, allowedSign)){
+      return { point: tip, alpha: 1 };
+    }
+
+    const dy = tip.y - base.y;
+    if(Math.abs(dy) < 1e-8){
+      return { point: base.clone(), alpha: 0 };
+    }
+
+    let alpha = -base.y / dy;
+    alpha = Math.max(0, Math.min(1, alpha));
+    return {
+      point: base.clone().lerp(tip, alpha),
+      alpha
+    };
+  }
+
+  function updateBeam(beam, opts){
+    const { dir, pHat, aS, aP, phiS, phiP, k, len, incoming, allowedSign } = opts;
+    const N = beam.pathPts.length / 3;
+    for(let i=0;i<N;i++){
+      const f = i/(N-1);
+      const u = incoming ? len*(1-f) : len*f;
+      const env = smoothstep01(u / taperLen);
+      const base = incoming ? origin.clone().addScaledVector(dir, -u) : origin.clone().addScaledVector(dir, u);
+      const common = (incoming ? -1 : 1) * k * u - omega * simT;
+      temp.copy(sHat).multiplyScalar(aS * Math.cos(common + phiS));
+      temp2.copy(pHat).multiplyScalar(aP * Math.cos(common + phiP));
+      const tip = temp3.copy(base).addScaledVector(temp.add(temp2), fieldScale * env);
+      const clipped = clipSegmentToInterface(base, tip, allowedSign).point;
+      const j = i*3;
+      beam.pathPts[j] = clipped.x;
+      beam.pathPts[j+1] = clipped.y;
+      beam.pathPts[j+2] = clipped.z;
+    }
+    beam.pathGeom.attributes.position.needsUpdate = true;
+
+    for(let i=0;i<beam.arrows.length;i++){
+      const u = i/(beam.arrows.length-1) * len;
+      const env = smoothstep01(u / taperLen);
+      const anchor = incoming ? origin.clone().addScaledVector(dir, -u) : origin.clone().addScaledVector(dir, u);
+      const common = (incoming ? -1 : 1) * k * u - omega * simT;
+      temp.copy(sHat).multiplyScalar(aS * Math.cos(common + phiS));
+      temp2.copy(pHat).multiplyScalar(aP * Math.cos(common + phiP));
+      const field = temp.add(temp2);
+      const mag = field.length();
+      const ah = beam.arrows[i];
+      ah.position.copy(anchor);
+
+      if(mag < 1e-4 || env < 1e-4){
+        ah.setLength(1e-5, 1e-5, 1e-5);
+        continue;
+      }
+
+      const tip = anchor.clone().addScaledVector(field, fieldScale * env);
+      const clipped = clipSegmentToInterface(anchor, tip, allowedSign);
+      const shown = mag * clipped.alpha * env;
+
+      if(shown < 1e-4){
+        ah.setLength(1e-5, 1e-5, 1e-5);
+      } else {
+        ah.setDirection(field.clone().normalize());
+        const L = (0.12 + 0.95 * mag) * clipped.alpha * env;
+        ah.setLength(Math.max(1e-5, L), Math.max(0.05, L*0.25), Math.max(0.025, L*0.12));
+      }
+    }
+  }
+
+  function updateUI(theta, deltaIn, info){
+    angleValue.textContent = (theta*180/Math.PI).toFixed(1) + '°';
+    phaseValue.textContent = fmtPi(deltaIn);
+    speedValue.textContent = speed.toFixed(2) + '×';
+    n1Value.textContent = info.n1.toFixed(2);
+    n2Value.textContent = info.n2.toFixed(2);
+    indicesEl.textContent = info.n1.toFixed(2) + ' → ' + info.n2.toFixed(2);
+    thetaTEl.textContent = info.thetaTText;
+    reflCoefEl.textContent = info.rsText + ', ' + info.rpText;
+    tranCoefEl.textContent = info.tsText + ', ' + info.tpText;
+    phaseRefEl.textContent = info.phaseRefText;
+    phaseTrEl.textContent = info.phaseTrText;
+    statusEl.innerHTML = 'incoming: <strong style="color:var(--incident)">' + info.stateIn + '</strong>' +
+      ' · reflected: <strong style="color:var(--reflect)">' + info.stateR + '</strong>' +
+      ' · refracted: <strong style="color:var(--transmit)">' + info.stateT + '</strong>';
+  }
+
+  function refresh(){
+    speed = parseFloat(speedSlider.value);
+    n1 = parseFloat(n1Slider.value);
+    n2 = parseFloat(n2Slider.value);
+    const theta = parseFloat(angleSlider.value) * Math.PI / 180;
+    const deltaIn = parseFloat(phaseSlider.value);
+    const k1 = k0 * n1;
+    const k2 = k0 * n2;
+
+    updateLabel(lblN1, 'n₁ = ' + n1.toFixed(2));
+    updateLabel(lblN2, 'n₂ = ' + n2.toFixed(2));
+
+    const sinI = Math.sin(theta);
+    const cosI = Math.cos(theta);
+    const tir = n1 * sinI > n2 + 1e-9;
+
+    let thetaT = 0;
+    let rsC, rpC, tsC, tpC;
+    let thetaTText, tsText, tpText, phaseTrText, stateT;
+
+    const dI = new THREE.Vector3(Math.sin(theta), -Math.cos(theta), 0).normalize();
+    const dR = new THREE.Vector3(Math.sin(theta),  Math.cos(theta), 0).normalize();
+    const pI = sHat.clone().cross(dI).normalize();
+    const pR = sHat.clone().cross(dR).normalize();
+    const A = Math.SQRT1_2;
+
+    if(!tir){
+      const sinT = Math.min(0.999999, (n1/n2) * sinI);
+      thetaT = Math.asin(sinT);
+      const cosT = Math.cos(thetaT);
+
+      rsC = cplx((n1*cosI - n2*cosT) / (n1*cosI + n2*cosT), 0);
+      rpC = cplx((n2*cosI - n1*cosT) / (n2*cosI + n1*cosT), 0);
+      tsC = cplx((2*n1*cosI) / (n1*cosI + n2*cosT), 0);
+      tpC = cplx((2*n1*cosI) / (n2*cosI + n1*cosT), 0);
+
+      const dT = new THREE.Vector3(Math.sin(thetaT), -Math.cos(thetaT), 0).normalize();
+      const pT = sHat.clone().cross(dT).normalize();
+
+      const aIs = A, aIp = A;
+      const aRs = cAbs(rsC) * A, aRp = cAbs(rpC) * A;
+      const aTs = cAbs(tsC) * A, aTp = cAbs(tpC) * A;
+
+      const deltaR = wrapPhase(deltaIn + cArg(rpC) - cArg(rsC));
+      const deltaT = wrapPhase(deltaIn + cArg(tpC) - cArg(tsC));
+
+      setBeamVisible(beamT, true);
+      setCenterline(beamI, origin.clone().addScaledVector(dI, -L1), origin);
+      setCenterline(beamR, origin, origin.clone().addScaledVector(dR, L1));
+      setCenterline(beamT, origin, origin.clone().addScaledVector(dT, L2));
+
+      updateBeam(beamI, { dir:dI, pHat:pI, aS:aIs, aP:aIp, phiS:0,           phiP:deltaIn,              k:k1, len:L1, incoming:true,  allowedSign:+1 });
+      updateBeam(beamR, { dir:dR, pHat:pR, aS:aRs, aP:aRp, phiS:cArg(rsC),   phiP:deltaIn + cArg(rpC), k:k1, len:L1, incoming:false, allowedSign:+1 });
+      updateBeam(beamT, { dir:dT, pHat:pT, aS:aTs, aP:aTp, phiS:cArg(tsC),   phiP:deltaIn + cArg(tpC), k:k2, len:L2, incoming:false, allowedSign:-1 });
+
+      drawPolCanvas(document.getElementById('polIn'), '#1ed7ff', aIs, aIp, deltaIn, omega*simT);
+      drawPolCanvas(document.getElementById('polRe'), '#ff9643', aRs, aRp, deltaR, omega*simT);
+      drawPolCanvas(document.getElementById('polTr'), '#4e97ff', aTs, aTp, deltaT, omega*simT);
+
+      thetaTText = (thetaT*180/Math.PI).toFixed(1) + '°';
+      tsText = rsC && tsC ? tsC.re.toFixed(2) : '—';
+      tpText = tpC.re.toFixed(2);
+      phaseTrText = fmtPi(deltaT);
+      stateT = classify(aTs, aTp, deltaT);
+
+      updateUI(theta, deltaIn, {
+        n1, n2,
+        thetaTText,
+        rsText: rsC.re.toFixed(2),
+        rpText: rpC.re.toFixed(2),
+        tsText: tsC.re.toFixed(2),
+        tpText: tpC.re.toFixed(2),
+        phaseRefText: fmtPi(deltaR),
+        phaseTrText,
+        stateIn: classify(aIs, aIp, deltaIn),
+        stateR: classify(aRs, aRp, deltaR),
+        stateT
+      });
+    } else {
+      const chi = Math.sqrt((n1/n2)*(n1/n2) * sinI*sinI - 1);
+      rsC = cDiv(cplx(n1*cosI, -n2*chi), cplx(n1*cosI, n2*chi));
+      rpC = cDiv(cplx(n2*cosI, -n1*chi), cplx(n2*cosI, n1*chi));
+      tsC = cDiv(cplx(2*n1*cosI, 0), cplx(n1*cosI, n2*chi));
+      tpC = cDiv(cplx(2*n1*cosI, 0), cplx(n2*cosI, n1*chi));
+
+      const aIs = A, aIp = A;
+      const aRs = cAbs(rsC) * A, aRp = cAbs(rpC) * A;
+      const deltaR = wrapPhase(deltaIn + cArg(rpC) - cArg(rsC));
+      const deltaT = wrapPhase(deltaIn + cArg(tpC) - cArg(tsC));
+
+      setBeamVisible(beamT, false);
+      setCenterline(beamI, origin.clone().addScaledVector(dI, -L1), origin);
+      setCenterline(beamR, origin, origin.clone().addScaledVector(dR, L1));
+
+      updateBeam(beamI, { dir:dI, pHat:pI, aS:aIs, aP:aIp, phiS:0,           phiP:deltaIn,              k:k1, len:L1, incoming:true,  allowedSign:+1 });
+      updateBeam(beamR, { dir:dR, pHat:pR, aS:aRs, aP:aRp, phiS:cArg(rsC),   phiP:deltaIn + cArg(rpC), k:k1, len:L1, incoming:false, allowedSign:+1 });
+
+      drawPolCanvas(document.getElementById('polIn'), '#1ed7ff', aIs, aIp, deltaIn, omega*simT);
+      drawPolCanvas(document.getElementById('polRe'), '#ff9643', aRs, aRp, deltaR, omega*simT);
+      drawMessageCanvas(document.getElementById('polTr'), 'evan.', '#4e97ff');
+
+      updateUI(theta, deltaIn, {
+        n1, n2,
+        thetaTText: 'TIR',
+        rsText: cAbs(rsC).toFixed(2),
+        rpText: cAbs(rpC).toFixed(2),
+        tsText: 'evan.',
+        tpText: 'evan.',
+        phaseRefText: fmtPi(deltaR),
+        phaseTrText: fmtPi(deltaT),
+        stateIn: classify(aIs, aIp, deltaIn),
+        stateR: classify(aRs, aRp, deltaR),
+        stateT: 'evanescent'
+      });
+    }
+
+    hitRing.material.opacity = 0.34 + 0.10*Math.sin(omega*simT);
+  }
+
+  angleSlider.addEventListener('input', refresh);
+  phaseSlider.addEventListener('input', refresh);
+  speedSlider.addEventListener('input', refresh);
+  n1Slider.addEventListener('input', refresh);
+  n2Slider.addEventListener('input', refresh);
+
+  playBtn.addEventListener('click', () => {
+    paused = !paused;
+    playBtn.textContent = paused ? 'Play' : 'Pause';
+    timeValue.textContent = paused ? 'paused' : 'running';
+  });
+
+  function animate(ts){
+    requestAnimationFrame(animate);
+    if(lastTS == null) lastTS = ts;
+    const dt = Math.min((ts - lastTS) / 1000, 0.05);
+    lastTS = ts;
+    if(!paused) simT += dt * speed;
+    controls.update();
+    refresh();
+    renderer.render(scene, camera);
+  }
+
+  refresh();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
