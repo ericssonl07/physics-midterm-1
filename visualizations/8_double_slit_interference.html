@@ -1,0 +1,384 @@
+<h2 class="sr-only">Interactive double-slit interference: plane wave passes two slits, animated interference field, live intensity plot. Sliders control wavelength, slit separation, wave speed.</h2>
+<div style="padding:1.25rem 0 0;display:flex;flex-direction:column;align-items:center;gap:1rem;">
+<canvas id="cv" width="900" height="520" style="display:block;max-width:100%;height:auto;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);"></canvas>
+<div style="display:flex;gap:14px;flex-wrap:wrap;justify-content:center;width:100%;max-width:860px;">
+  <div style="flex:1;min-width:170px;background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:12px 18px;display:flex;flex-direction:column;align-items:center;gap:7px;">
+    <span style="font-size:11px;color:var(--color-text-secondary);letter-spacing:.07em;text-transform:uppercase;">Wavelength</span>
+    <div style="display:flex;align-items:baseline;gap:4px;"><span id="wl-n" style="font-size:22px;font-weight:500;color:var(--color-text-primary);font-variant-numeric:tabular-nums;">40</span><span style="font-size:13px;color:var(--color-text-secondary);">px</span></div>
+    <input type="range" id="wl" min="12" max="72" value="40" step="1" style="width:100%;">
+  </div>
+  <div style="flex:1;min-width:170px;background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:12px 18px;display:flex;flex-direction:column;align-items:center;gap:7px;">
+    <span style="font-size:11px;color:var(--color-text-secondary);letter-spacing:.07em;text-transform:uppercase;">Slit Separation</span>
+    <div style="display:flex;align-items:baseline;gap:4px;"><span id="ss-n" style="font-size:22px;font-weight:500;color:var(--color-text-primary);font-variant-numeric:tabular-nums;">100</span><span style="font-size:13px;color:var(--color-text-secondary);">px</span></div>
+    <input type="range" id="ss" min="28" max="200" value="100" step="2" style="width:100%;">
+  </div>
+  <div style="flex:1;min-width:170px;background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:12px 18px;display:flex;flex-direction:column;align-items:center;gap:7px;">
+    <span style="font-size:11px;color:var(--color-text-secondary);letter-spacing:.07em;text-transform:uppercase;">Wave Speed</span>
+    <div style="display:flex;align-items:baseline;gap:4px;"><span id="sp-n" style="font-size:22px;font-weight:500;color:var(--color-text-primary);font-variant-numeric:tabular-nums;">2.0</span><span style="font-size:13px;color:var(--color-text-secondary);">×</span></div>
+    <input type="range" id="sp" min="0.5" max="6" value="2" step="0.1" style="width:100%;">
+  </div>
+</div>
+</div>
+<script>
+(function(){
+const cv=document.getElementById('cv');
+const cx=cv.getContext('2d');
+const CW=cv.width, CH=cv.height, CY=CH>>1;
+
+// Layout
+const BX=200, BW=14, SX=BX+BW;
+const SCX=668, SCW=22;
+const PLX=SCX+SCW+24;
+const PLW=CW-PLX-16;
+
+// Buffer
+const SC=2;
+const BFW=Math.ceil(SCX/SC), BFH=Math.ceil(CH/SC);
+const BBX=Math.floor(BX/SC), SBX=Math.ceil(SX/SC);
+const N=BFW*BFH;
+const MAX_SOURCE_TRAVEL = SX + Math.hypot(SCX-SX, CH);
+const MAX_GEOM_TRAVEL = Math.hypot(SCX-SX, CH);
+
+const ofc=document.createElement('canvas');
+ofc.width=BFW; ofc.height=BFH;
+const ofx=ofc.getContext('2d');
+const imd=ofx.createImageData(BFW,BFH);
+const dat=imd.data;
+const scImg=new ImageData(SCW,CH);
+
+let lam=40, dsep=100, spd=2.0;
+let T=0, lastT=null;
+const TAU = Math.PI*2;
+
+function visualSlitOpening(sep){
+  return Math.max(4,Math.min(16,sep*0.14));
+}
+function physicsSlitWidth(sep){
+  return Math.max(28,Math.min(56,sep*0.22));
+}
+function sinc(x){
+  return Math.abs(x)<1e-4 ? 1 - x*x/6 : Math.sin(x)/x;
+}
+function makeSourceState(t, lamVal, spdVal){
+  const k=TAU/lamVal;
+  const om=TAU*spdVal;
+  const v=Math.max(24, om/Math.max(1e-6,k));
+  return {t, lam:lamVal, spd:spdVal, k, om, v};
+}
+function makeGeomState(t, sepVal, vVal){
+  const s1y=CY-sepVal/2, s2y=CY+sepVal/2;
+  const st={
+    t,
+    v:vVal,
+    dsep:sepVal,
+    s1y,
+    s2y,
+    slitH:visualSlitOpening(sepVal),
+    physA:physicsSlitWidth(sepVal),
+    r1a:new Float32Array(N),
+    r2a:new Float32Array(N),
+    d1y:new Float32Array(CH),
+    d2y:new Float32Array(CH)
+  };
+  for(let by=0;by<BFH;by++){
+    const y=by*SC;
+    const dy1=y-s1y, dy2=y-s2y;
+    for(let bx=SBX;bx<BFW;bx++){
+      const x=bx*SC, dx=x-SX, i=by*BFW+bx;
+      st.r1a[i]=Math.sqrt(dx*dx+dy1*dy1);
+      st.r2a[i]=Math.sqrt(dx*dx+dy2*dy2);
+    }
+  }
+  const L=SCX-SX;
+  for(let y=0;y<CH;y++){
+    const dy=y-CY;
+    st.d1y[y]=Math.sqrt(L*L+(dy+sepVal/2)**2);
+    st.d2y[y]=Math.sqrt(L*L+(dy-sepVal/2)**2);
+  }
+  return st;
+}
+
+const sourceStates=[makeSourceState(-1e9, lam, spd)];
+const geomWaveStates=[makeGeomState(-1e9, dsep, sourceStates[0].v)];
+
+function trimHistory(arr, maxDist){
+  while(arr.length>2){
+    const next=arr[1];
+    if(T-next.t > (maxDist+40)/next.v) arr.shift();
+    else break;
+  }
+}
+function pushSourceState(newLam, newSpd){
+  const last=sourceStates[sourceStates.length-1];
+  if(last.lam===newLam && last.spd===newSpd) return;
+  lam=newLam; spd=newSpd;
+  sourceStates.push(makeSourceState(T, lam, spd));
+  trimHistory(sourceStates, MAX_SOURCE_TRAVEL);
+}
+function pushGeomWaveState(newSep){
+  const vNow=sourceStates[sourceStates.length-1].v;
+  const last=geomWaveStates[geomWaveStates.length-1];
+  if(last.dsep===newSep) return;
+  geomWaveStates.push(makeGeomState(T, newSep, vNow));
+  trimHistory(geomWaveStates, MAX_GEOM_TRAVEL);
+}
+
+function latestSourceStateAtPlaneX(x){
+  for(let s=sourceStates.length-1;s>=0;s--){
+    const st=sourceStates[s];
+    if(T >= st.t + x/st.v) return st;
+  }
+  return sourceStates[0];
+}
+function latestSourceStateAtPoint(i, geom){
+  const q = SX + Math.min(geom.r1a[i], geom.r2a[i]);
+  for(let s=sourceStates.length-1;s>=0;s--){
+    const st=sourceStates[s];
+    if(T >= st.t + q/st.v) return st;
+  }
+  return sourceStates[0];
+}
+function latestSourceStateAtScreenY(y){
+  const L=SCX-SX;
+  const qScreen = SX + Math.hypot(L, y-CY);
+  for(let s=sourceStates.length-1;s>=0;s--){
+    const st=sourceStates[s];
+    if(T >= st.t + qScreen/st.v) return st;
+  }
+  return sourceStates[0];
+}
+function latestGeomWaveStateAtPoint(i){
+  for(let s=geomWaveStates.length-1;s>=0;s--){
+    const st=geomWaveStates[s];
+    const q=Math.min(st.r1a[i], st.r2a[i]);
+    if(T >= st.t + q/st.v) return st;
+  }
+  return geomWaveStates[0];
+}
+function latestGeomWaveStateAtScreenY(y){
+  const L=SCX-SX;
+  const qScreen=Math.hypot(L, y-CY);
+  for(let s=geomWaveStates.length-1;s>=0;s--){
+    const st=geomWaveStates[s];
+    if(T >= st.t + qScreen/st.v) return st;
+  }
+  return geomWaveStates[0];
+}
+function currentBarrierGeom(){
+  const vNow=sourceStates[sourceStates.length-1].v;
+  return makeGeomState(T, dsep, vNow);
+}
+
+function slitContribution(src, geom, which, i){
+  const q = which===1 ? geom.r1a[i] : geom.r2a[i];
+  const slitY = which===1 ? geom.s1y : geom.s2y;
+  const px = (i % BFW) * SC;
+  const py = Math.floor(i / BFW) * SC;
+  const dx=Math.max(1e-6, px-SX);
+  const theta=Math.atan2(py-slitY, dx);
+  const env=sinc(Math.PI*geom.physA*Math.sin(theta)/src.lam);
+  const geomFalloff=Math.sqrt(dx/Math.max(dx,q));
+  return 0.5 * geomFalloff * env * Math.cos(src.k*(SX+q) - src.om*T);
+}
+function screenIntensityAtY(y){
+  const geom=latestGeomWaveStateAtScreenY(y);
+  const src=latestSourceStateAtScreenY(y);
+  const d1=geom.d1y[y], d2=geom.d2y[y];
+  const L=SCX-SX;
+  const dy=y-CY;
+  const theta=Math.atan2(dy,L);
+  const beta=Math.PI*geom.physA*Math.sin(theta)/src.lam;
+  const env=sinc(beta)**2;
+  const rs=Math.sqrt(L*L+dy*dy);
+  const geo=(L/rs)**2;
+  return env*geo*Math.cos(src.k*(d1-d2)/2)**2;
+}
+
+function renderField(){
+  for(let by=0;by<BFH;by++){
+    const y=by*SC;
+    for(let bx=0;bx<BFW;bx++){
+      const x=bx*SC;
+      const i=by*BFW+bx;
+      const di=i<<2;
+      let a;
+      if(bx<BBX){
+        const src=latestSourceStateAtPlaneX(x);
+        a=Math.cos(src.k*x - src.om*T);
+      } else if(bx<SBX){
+        dat[di]=18;dat[di+1]=28;dat[di+2]=44;dat[di+3]=255;continue;
+      } else {
+        const geom=latestGeomWaveStateAtPoint(i);
+        const src=latestSourceStateAtPoint(i, geom);
+        a=slitContribution(src,geom,1,i)+slitContribution(src,geom,2,i);
+      }
+      const v=(a+1)*0.5;
+      const s=v*v*(3-2*v);
+      dat[di]  =(s*30 +v*15)|0;
+      dat[di+1]=(s*195+v*15)|0;
+      dat[di+2]=(30+s*222)  |0;
+      dat[di+3]=255;
+    }
+  }
+  ofx.putImageData(imd,0,0);
+  cx.drawImage(ofc,0,0,SCX,CH);
+}
+
+function drawBarrier(){
+  const geom=currentBarrierGeom();
+  const h=geom.slitH;
+  const s1=geom.s1y, s2=geom.s2y;
+  const t1=s1-h/2, b1=s1+h/2, t2=s2-h/2, b2=s2+h/2;
+  cx.fillStyle='#1b3150';
+  if(t1>0)  cx.fillRect(BX,0,  BW,t1);
+  if(t2>b1) cx.fillRect(BX,b1, BW,t2-b1);
+  if(CH>b2) cx.fillRect(BX,b2, BW,CH-b2);
+  cx.strokeStyle='#2d5070'; cx.lineWidth=0.5;
+  cx.beginPath();
+  for(const pair of [[0,t1],[b1,t2],[b2,CH]]){
+    const y0=pair[0], y1=pair[1];
+    cx.moveTo(BX,y0);cx.lineTo(BX,y1);
+    cx.moveTo(SX,y0);cx.lineTo(SX,y1);
+  }
+  cx.stroke();
+  cx.strokeStyle='rgba(55,155,225,0.3)'; cx.lineWidth=1;
+  for(const y of [t1,b1,t2,b2]){
+    cx.beginPath();cx.moveTo(BX,y);cx.lineTo(SX,y);cx.stroke();
+  }
+}
+
+function drawScreen(){
+  const sd=scImg.data;
+  for(let y=0;y<CH;y++){
+    const I=screenIntensityAtY(y);
+    const b=y*SCW*4;
+    for(let x=0;x<SCW;x++){
+      const i=b+x*4;
+      sd[i]  =(I*I*80+I*100)|0;
+      sd[i+1]=(I*220)|0;
+      sd[i+2]=(I*255)|0;
+      sd[i+3]=255;
+    }
+  }
+  cx.putImageData(scImg,SCX,0);
+  cx.strokeStyle='#1c3a55'; cx.lineWidth=0.5;
+  cx.strokeRect(SCX,0,SCW,CH);
+}
+
+function drawPlot(){
+  cx.fillStyle='#020508';
+  cx.fillRect(PLX-8,0,CW-PLX+8,CH);
+
+  const II=new Float32Array(CH);
+  for(let y=0;y<CH;y++) II[y]=screenIntensityAtY(y);
+
+  cx.beginPath();
+  cx.moveTo(PLX,0);
+  for(let y=0;y<CH;y++) cx.lineTo(PLX+II[y]*PLW, y);
+  cx.lineTo(PLX,CH); cx.closePath();
+  cx.fillStyle='rgba(0,180,230,0.07)'; cx.fill();
+
+  cx.beginPath();
+  for(let y=0;y<CH;y++){
+    const px=PLX+II[y]*PLW;
+    y===0?cx.moveTo(px,0):cx.lineTo(px,y);
+  }
+  cx.strokeStyle='rgba(0,190,240,0.22)'; cx.lineWidth=5; cx.stroke();
+
+  cx.beginPath();
+  for(let y=0;y<CH;y++){
+    const px=PLX+II[y]*PLW;
+    y===0?cx.moveTo(px,0):cx.lineTo(px,y);
+  }
+  cx.strokeStyle='#00c8f0'; cx.lineWidth=1.5; cx.stroke();
+
+  cx.strokeStyle='#182838'; cx.lineWidth=0.5;
+  cx.beginPath(); cx.moveTo(PLX,0); cx.lineTo(PLX,CH); cx.stroke();
+
+  cx.setLineDash([3,6]);
+  cx.beginPath(); cx.moveTo(PLX,CY); cx.lineTo(PLX+PLW,CY); cx.stroke();
+  cx.setLineDash([]);
+
+  cx.fillStyle='#2a4c68'; cx.font='11px system-ui,sans-serif';
+  cx.textAlign='left'; cx.fillText('I(y)',PLX+4,14);
+  cx.fillText('0',PLX+3,CH-5);
+  cx.textAlign='right'; cx.fillText('1',PLX+PLW,CH-5);
+  cx.textAlign='center'; cx.fillText('→ amplitude',PLX+PLW*0.55,CH-5);
+
+  cx.save(); cx.translate(PLX-10,CY); cx.rotate(-Math.PI/2);
+  cx.textAlign='center'; cx.fillText('position',0,0);
+  cx.restore();
+}
+
+function drawAnnotations(){
+  cx.fillStyle='#2c5070'; cx.font='10px system-ui,sans-serif';
+  cx.textAlign='center';
+  cx.fillText('plane wave',BX/2,14);
+  cx.fillText('screen',SCX+SCW/2,14);
+
+  cx.strokeStyle='#1c3a52'; cx.lineWidth=0.8;
+  for(const ax of [BX*0.22, BX*0.58]){
+    cx.beginPath();
+    cx.moveTo(ax-10,CY); cx.lineTo(ax+10,CY);
+    cx.moveTo(ax+4,CY-4); cx.lineTo(ax+10,CY); cx.lineTo(ax+4,CY+4);
+    cx.stroke();
+  }
+
+  const L=SCX-SX;
+  const fs=(lam*L/dsep).toFixed(1);
+  cx.fillStyle='#1e3c55';
+  cx.fillText(`λ=${lam}  d=${dsep}  fringe Δy≈${fs}px`, SX+(SCX-SX)/2, CH-6);
+}
+
+function draw(){
+  trimHistory(sourceStates, MAX_SOURCE_TRAVEL);
+  trimHistory(geomWaveStates, MAX_GEOM_TRAVEL);
+
+  cx.fillStyle='#030609';
+  cx.fillRect(0,0,CW,CH);
+  renderField();
+  drawBarrier();
+  drawScreen();
+  cx.fillStyle='#030609';
+  cx.fillRect(SCX+SCW,0,CW-SCX-SCW,CH);
+  drawPlot();
+  drawAnnotations();
+}
+
+function frame(now){
+  if(!lastT) lastT=now;
+  T+=Math.min((now-lastT)/1000,0.05);
+  lastT=now;
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+const wlEl=document.getElementById('wl');
+const ssEl=document.getElementById('ss');
+const spEl=document.getElementById('sp');
+
+wlEl.oninput=function(){
+  const newLam=+this.value;
+  document.getElementById('wl-n').textContent=newLam;
+  pushSourceState(newLam, spd);
+};
+ssEl.oninput=function(){
+  const newSep=+this.value;
+  dsep=newSep;
+  document.getElementById('ss-n').textContent=newSep;
+  pushGeomWaveState(newSep);
+};
+ssEl.onchange=function(){
+  const finalSep=+this.value;
+  dsep=finalSep;
+  document.getElementById('ss-n').textContent=finalSep;
+  pushGeomWaveState(finalSep);
+};
+spEl.oninput=function(){
+  const newSpd=+this.value;
+  document.getElementById('sp-n').textContent=newSpd.toFixed(1);
+  pushSourceState(lam, newSpd);
+};
+})();
+</script>

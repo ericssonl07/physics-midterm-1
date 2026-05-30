@@ -1,0 +1,316 @@
+
+<h2 class="sr-only">2D quantum harmonic oscillator: interactive wavefunction explorer with 10 modes, complex amplitude control, phase color and arrow visualization, real-time time evolution</h2>
+
+<div style="display:flex;height:620px;border-radius:var(--border-radius-lg);overflow:hidden;border:0.5px solid var(--color-border-tertiary)">
+  <div id="qwrap" style="flex:1;position:relative;background:#05050d;cursor:grab;overflow:hidden">
+    <canvas id="qc" style="display:block;width:100%;height:100%"></canvas>
+    <div style="position:absolute;bottom:12px;left:12px;pointer-events:none;display:flex;flex-direction:column;align-items:center">
+      <canvas id="qlc" width="54" height="54" style="border-radius:50%;display:block"></canvas>
+      <div style="font-size:9px;color:rgba(160,170,230,0.35);margin-top:3px;font-family:monospace;letter-spacing:1px">arg(ψ)</div>
+    </div>
+  </div>
+  <div style="width:252px;min-width:252px;background:var(--color-background-secondary);border-left:0.5px solid var(--color-border-tertiary);display:flex;flex-direction:column;overflow:hidden">
+    <div style="flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px;display:flex;flex-direction:column;gap:6px">
+      <div style="font-size:9px;color:var(--color-text-tertiary);letter-spacing:1.5px;text-transform:uppercase;border-bottom:0.5px solid var(--color-border-tertiary);padding-bottom:4px">Modes</div>
+      <div id="qml" style="display:flex;flex-direction:column;gap:4px"></div>
+      <div style="font-size:9px;color:var(--color-text-tertiary);letter-spacing:1.5px;text-transform:uppercase;border-bottom:0.5px solid var(--color-border-tertiary);padding-bottom:4px;margin-top:4px">Controls</div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="font-size:11px;color:var(--color-text-secondary);min-width:40px">Phase</span>
+        <div style="display:flex;gap:3px;flex:1">
+          <button id="qbc" onclick="qSetViz('color')" style="flex:1;padding:3px 0;font-size:9px">Color</button>
+          <button id="qba" onclick="qSetViz('arrow')" style="flex:1;padding:3px 0;font-size:9px">Arrows</button>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="font-size:11px;color:var(--color-text-secondary);min-width:40px">Speed</span>
+        <input type="range" id="qspsl" min="0" max="100" value="50" style="flex:1">
+        <span id="qspv" style="font-size:10px;color:var(--color-text-secondary);min-width:26px;text-align:right">1.0×</span>
+      </div>
+      <button id="qpbtn" onclick="qTogglePause()" style="padding:5px;font-size:10px">⏸ Pause</button>
+      <button onclick="qReset()" style="padding:5px;font-size:10px">↺ Ground state</button>
+      <div style="font-size:9px;color:var(--color-text-tertiary);line-height:1.8;margin-top:2px">Drag · orbit &nbsp;|&nbsp; Scroll · zoom<br>Click label · toggle mode<br>|A| slider · set amplitude<br>Height = |ψ| · Color = arg(ψ)</div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+const N=80, DOM=4.5, DX=2*DOM/(N-1), AS=4, TAU=Math.PI*2, HSCALE=3.5;
+
+const MODES=[
+  {nx:0,ny:0,E:1},{nx:1,ny:0,E:2},{nx:0,ny:1,E:2},
+  {nx:2,ny:0,E:3},{nx:1,ny:1,E:3},{nx:0,ny:2,E:3},
+  {nx:3,ny:0,E:4},{nx:2,ny:1,E:4},{nx:1,ny:2,E:4},{nx:0,ny:3,E:4}
+];
+const GRPS=[
+  {l:'E = ℏω',mi:[0]},{l:'E = 2ℏω',mi:[1,2]},
+  {l:'E = 3ℏω',mi:[3,4,5]},{l:'E = 4ℏω',mi:[6,7,8,9]}
+];
+
+function fac(n){let r=1;for(let k=2;k<=n;k++)r*=k;return r;}
+function Hn(n,x){
+  if(n===0)return 1;if(n===1)return 2*x;
+  let a=1,b=2*x;for(let k=2;k<=n;k++){const c=2*x*b-2*(k-1)*a;a=b;b=c;}return b;
+}
+const NRM=[0,1,2,3].map(n=>1/Math.sqrt(Math.pow(2,n)*fac(n)*Math.sqrt(Math.PI)));
+const phi=(n,x)=>NRM[n]*Hn(n,x)*Math.exp(-.5*x*x);
+
+const grids=MODES.map(({nx,ny})=>{
+  const g=new Float32Array(N*N);
+  for(let j=0;j<N;j++){const py=phi(ny,-DOM+j*DX);for(let i=0;i<N;i++)g[j*N+i]=phi(nx,-DOM+i*DX)*py;}
+  return g;
+});
+
+// State: m (magnitude 0–1) and p (initial phase). No separate .on flag —
+// magnitude is the single source of truth. m>0 means active.
+const S=MODES.map((_,i)=>({m:i===0?1:0, p:0}));
+let viz='color', spd=1, simT=0, paused=false;
+
+const qcv=document.getElementById('qc');
+const ren=new THREE.WebGLRenderer({canvas:qcv,antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,2));
+ren.setClearColor(0x05050d);
+const scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x05050d,.034);
+
+const cam=new THREE.PerspectiveCamera(45,1,.1,100);
+const orb={th:.65,ph:.88,r:13.5};
+function camUp(){
+  cam.position.set(orb.r*Math.sin(orb.ph)*Math.sin(orb.th),orb.r*Math.cos(orb.ph),orb.r*Math.sin(orb.ph)*Math.cos(orb.th));
+  cam.lookAt(0,.7,0);
+}camUp();
+
+scene.add(new THREE.AmbientLight(0x1a2868,1.0));
+(function(){const d=new THREE.DirectionalLight(0xffffff,.8);d.position.set(5,11,6);scene.add(d);})();
+(function(){const d=new THREE.DirectionalLight(0x4466cc,.35);d.position.set(-4,4,-5);scene.add(d);})();
+scene.add(new THREE.GridHelper(10,20,0x0d0d2a,0x090920));
+
+const PA=new Float32Array(N*N*3),CA=new Float32Array(N*N*3),normA=new Float32Array(N*N*3);
+for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+  const k=j*N+i;PA[k*3]=-DOM+i*DX;PA[k*3+2]=-DOM+j*DX;normA[k*3+1]=1;
+  CA[k*3]=CA[k*3+1]=CA[k*3+2]=.2;
+}
+const idxA=new Uint16Array((N-1)*(N-1)*6);let qi=0;
+for(let j=0;j<N-1;j++)for(let i=0;i<N-1;i++){
+  const a=j*N+i,b=a+1,c=a+N,d=c+1;
+  idxA[qi++]=a;idxA[qi++]=d;idxA[qi++]=b;idxA[qi++]=a;idxA[qi++]=c;idxA[qi++]=d;
+}
+const sGeo=new THREE.BufferGeometry();
+const pBuf=new THREE.BufferAttribute(PA,3);pBuf.setUsage(THREE.DynamicDrawUsage);
+const cBuf=new THREE.BufferAttribute(CA,3);cBuf.setUsage(THREE.DynamicDrawUsage);
+sGeo.setAttribute('position',pBuf);sGeo.setAttribute('color',cBuf);
+sGeo.setAttribute('normal',new THREE.BufferAttribute(normA,3));
+sGeo.setIndex(new THREE.BufferAttribute(idxA,1));
+scene.add(new THREE.Mesh(sGeo,new THREE.MeshPhongMaterial({
+  vertexColors:true,side:THREE.DoubleSide,shininess:32,specular:new THREE.Color(.08,.12,.38)
+})));
+
+const aKI=[],aGI=[],aGJ=[];
+for(let j=0;j<N;j+=AS)for(let i=0;i<N;i+=AS){aKI.push(j*N+i);aGI.push(i);aGJ.push(j);}
+const numA=aKI.length;
+const aGeo=new THREE.ConeGeometry(.058,.36,6);aGeo.rotateZ(-Math.PI/2);
+const aMsh=new THREE.InstancedMesh(aGeo,new THREE.MeshPhongMaterial({color:0xffffff,shininess:15}),numA);
+aMsh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);aMsh.visible=false;
+{const wc=new THREE.Color(1,1,1);for(let a=0;a<numA;a++)aMsh.setColorAt(a,wc);}
+scene.add(aMsh);
+
+const _rgb=new Float32Array(3);
+function hsl2rgb(h,s,l){
+  const c=(1-Math.abs(2*l-1))*s,hp=((h%1)+1)%1*6,x=c*(1-Math.abs(hp%2-1)),m=l-c/2;
+  let r=0,g=0,b=0;
+  if(hp<1){r=c;g=x;}else if(hp<2){r=x;g=c;}else if(hp<3){g=c;b=x;}
+  else if(hp<4){g=x;b=c;}else if(hp<5){r=x;b=c;}else{r=c;b=x;}
+  _rgb[0]=r+m;_rgb[1]=g+m;_rgb[2]=b+m;
+}
+
+const Re=new Float32Array(N*N),Im=new Float32Array(N*N),HA=new Float32Array(N*N);
+const dm=new THREE.Object3D(),co=new THREE.Color();
+
+function update(time){
+  Re.fill(0);Im.fill(0);
+
+  // Accumulate: check magnitude only — no separate .on flag
+  for(let mi=0;mi<MODES.length;mi++){
+    const s=S[mi];
+    if(s.m<1e-9)continue;
+    const g=grids[mi],ang=s.p-MODES[mi].E*time;
+    const cr=Math.cos(ang)*s.m,ci=Math.sin(ang)*s.m;
+    for(let k=0;k<N*N;k++){const v=g[k];Re[k]+=v*cr;Im[k]+=v*ci;}
+  }
+
+  // Compute |psi| and track max (for arrow sizing only)
+  let mx=1e-12;
+  for(let k=0;k<N*N;k++){HA[k]=Math.sqrt(Re[k]*Re[k]+Im[k]*Im[k]);if(HA[k]>mx)mx=HA[k];}
+
+  const doA=viz==='arrow';
+  for(let k=0;k<N*N;k++){
+    const h=HA[k]*HSCALE;  // fixed scale, no auto-norm
+    PA[k*3+1]=h;
+    if(doA){
+      const t01=Math.min(1,h*0.5);
+      CA[k*3]=.04+.12*t01;CA[k*3+1]=.10+.20*t01;CA[k*3+2]=.20+.32*t01;
+    } else {
+      const ph=Math.atan2(Im[k],Re[k]);
+      hsl2rgb(ph/TAU,.92,Math.min(.52,.22+.30*(h*0.5)));
+      CA[k*3]=_rgb[0];CA[k*3+1]=_rgb[1];CA[k*3+2]=_rgb[2];
+    }
+  }
+  pBuf.needsUpdate=true;cBuf.needsUpdate=true;sGeo.computeVertexNormals();
+
+  if(doA){
+    for(let a=0;a<numA;a++){
+      const k=aKI[a],ph=Math.atan2(Im[k],Re[k]),sc=Math.max(.06,HA[k]/mx*1.9);
+      dm.position.set(-DOM+aGI[a]*DX,PA[k*3+1]+.04,-DOM+aGJ[a]*DX);
+      dm.rotation.set(0,ph,0);dm.scale.setScalar(sc);dm.updateMatrix();
+      aMsh.setMatrixAt(a,dm.matrix);
+      co.setHSL(((ph/TAU)+1)%1,1,.62);aMsh.setColorAt(a,co);
+    }
+    aMsh.instanceMatrix.needsUpdate=true;
+    if(aMsh.instanceColor)aMsh.instanceColor.needsUpdate=true;
+  }
+}
+
+// Update row/label color based on whether magnitude > 0
+function updateModeStyle(mi){
+  const on=S[mi].m>0.001;
+  document.getElementById('qr'+mi).style.borderColor=`var(--color-border-${on?'info':'tertiary'})`;
+  document.getElementById('qtg'+mi).style.color=`var(--color-text-${on?'info':'tertiary'})`;
+}
+
+function buildUI(){
+  const list=document.getElementById('qml');
+  GRPS.forEach(({l,mi})=>{
+    const grp=document.createElement('div');grp.style.cssText='display:flex;flex-direction:column;gap:3px';
+    const gl=document.createElement('div');gl.style.cssText='font-size:9px;color:var(--color-text-tertiary);padding:2px 0 1px';gl.textContent=l;grp.appendChild(gl);
+    mi.forEach(mIdx=>{
+      const m=MODES[mIdx],s=S[mIdx];
+      const on=s.m>0.001;
+      const row=document.createElement('div');row.id='qr'+mIdx;
+      row.style.cssText=`display:flex;align-items:center;gap:4px;background:var(--color-background-primary);border:0.5px solid var(--color-border-${on?'info':'tertiary'});border-radius:var(--border-radius-md);padding:4px 6px`;
+      const tag=document.createElement('span');tag.id='qtg'+mIdx;
+      tag.innerHTML=`ψ<sub>${m.nx}${m.ny}</sub>`;tag.title=`(${m.nx},${m.ny})  E = ${m.E}ℏω`;
+      tag.style.cssText=`font-size:11px;min-width:36px;cursor:pointer;user-select:none;color:var(--color-text-${on?'info':'tertiary'})`;
+      tag.onclick=()=>qToggleMode(mIdx);
+      const msc=document.createElement('div');msc.style.cssText='flex:1;display:flex;flex-direction:column;gap:2px';
+      function mkSl(lbl,mn,mx2,val,fmt,cb){
+        const r=document.createElement('div');r.style.cssText='display:flex;align-items:center;gap:3px';
+        const lb=document.createElement('span');lb.style.cssText='font-size:9px;color:var(--color-text-tertiary);width:14px;flex-shrink:0';lb.textContent=lbl;
+        const sl=document.createElement('input');sl.type='range';sl.min=mn;sl.max=mx2;sl.value=val;sl.style.flex='1';
+        const vd=document.createElement('span');vd.style.cssText='font-size:9px;color:var(--color-text-secondary);width:24px;text-align:right';vd.textContent=fmt(+val);
+        sl.oninput=()=>{cb(+sl.value);vd.textContent=fmt(+sl.value);drawPhasor(mIdx);};
+        r.append(lb,sl,vd);return r;
+      }
+      // |A| slider — changing it live updates magnitude AND row styling
+      msc.appendChild(mkSl('|A|',0,100,Math.round(s.m*100),
+        v=>(v/100).toFixed(2),
+        v=>{S[mIdx].m=v/100;updateModeStyle(mIdx);}
+      ));
+      msc.appendChild(mkSl('φ',0,360,0,
+        v=>v+'°',
+        v=>{S[mIdx].p=v*Math.PI/180;}
+      ));
+      const pc=document.createElement('canvas');pc.id='qpc'+mIdx;pc.width=pc.height=28;pc.style.cssText='border-radius:50%;display:block;flex-shrink:0';
+      row.append(tag,msc,pc);grp.appendChild(row);
+    });
+    list.appendChild(grp);
+  });
+  MODES.forEach((_,i)=>drawPhasor(i));
+}
+
+function drawPhasor(mi){
+  const s=S[mi],cv=document.getElementById('qpc'+mi);if(!cv)return;
+  const ctx=cv.getContext('2d'),W=cv.width,cx=W/2,r=cx-1;
+  ctx.clearRect(0,0,W,W);
+  ctx.beginPath();ctx.arc(cx,cx,r,0,TAU);ctx.fillStyle='#07071a';ctx.fill();
+  ctx.strokeStyle='rgba(28,32,72,.9)';ctx.lineWidth=.8;ctx.stroke();
+  ctx.strokeStyle='rgba(18,22,50,.8)';ctx.lineWidth=.5;
+  ctx.beginPath();ctx.moveTo(cx,1);ctx.lineTo(cx,W-1);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(1,cx);ctx.lineTo(W-1,cx);ctx.stroke();
+  if(s.m>.01){
+    const hue=Math.round(((s.p/TAU+1)%1)*360);
+    const px=cx+Math.cos(s.p)*r*.83*s.m,py=cx-Math.sin(s.p)*r*.83*s.m;
+    ctx.beginPath();ctx.moveTo(cx,cx);ctx.lineTo(px,py);
+    ctx.strokeStyle=`hsl(${hue},85%,55%)`;ctx.lineWidth=1.5;ctx.stroke();
+    ctx.beginPath();ctx.arc(px,py,2,0,TAU);ctx.fillStyle=`hsl(${hue},90%,68%)`;ctx.fill();
+  }
+}
+
+// Toggle: flip between m=0 and m=1 (label as shortcut)
+function qToggleMode(mi){
+  const s=S[mi],wasOn=s.m>0.001;
+  s.m=wasOn?0:1;
+  const inputs=[...document.getElementById('qr'+mi).querySelectorAll('input')];
+  if(inputs[0]){inputs[0].value=wasOn?0:100;inputs[0].nextElementSibling.textContent=wasOn?'0.00':'1.00';}
+  updateModeStyle(mi);drawPhasor(mi);
+}
+
+function qSetViz(v){
+  viz=v;aMsh.visible=v==='arrow';
+  ['qbc','qba'].forEach((id,i)=>{
+    const el=document.getElementById(id),sel=(i===0?'color':'arrow')===v;
+    el.style.background=sel?'var(--color-background-info)':'';
+    el.style.color=sel?'var(--color-text-info)':'';
+    el.style.borderColor=sel?'var(--color-border-info)':'';
+  });
+}
+
+function qTogglePause(){paused=!paused;document.getElementById('qpbtn').textContent=paused?'▶ Play':'⏸ Pause';}
+
+function qReset(){
+  S.forEach((s,i)=>{s.m=i===0?1:0;s.p=0;});
+  MODES.forEach((_,i)=>{
+    updateModeStyle(i);
+    const inputs=[...document.getElementById('qr'+i).querySelectorAll('input')];
+    if(inputs[0]){inputs[0].value=S[i].m*100;inputs[0].nextElementSibling.textContent=S[i].m.toFixed(2);}
+    if(inputs[1]){inputs[1].value=0;inputs[1].nextElementSibling.textContent='0°';}
+    drawPhasor(i);
+  });
+}
+
+document.getElementById('qspsl').oninput=function(){spd=+this.value/50;document.getElementById('qspv').textContent=spd.toFixed(1)+'×';};
+
+function drawLegend(){
+  const lc=document.getElementById('qlc');
+  const ctx=lc.getContext('2d'),W=lc.width,cx=W/2,r=cx-2;
+  for(let a=0;a<360;a++){
+    const rd=a*Math.PI/180;
+    ctx.beginPath();ctx.moveTo(cx,cx);ctx.arc(cx,cx,r,rd,rd+Math.PI/177);ctx.closePath();
+    ctx.fillStyle=`hsl(${a},88%,50%)`;ctx.fill();
+  }
+  ctx.beginPath();ctx.arc(cx,cx,r*.3,0,TAU);ctx.fillStyle='#05050d';ctx.fill();
+}
+
+{
+  const wp=document.getElementById('qwrap');
+  let drag=false,mx=0,my=0;
+  wp.addEventListener('mousedown',e=>{drag=true;mx=e.clientX;my=e.clientY;wp.style.cursor='grabbing';});
+  window.addEventListener('mouseup',()=>{drag=false;wp.style.cursor='grab';});
+  window.addEventListener('mousemove',e=>{
+    if(!drag||!e.buttons){drag=false;return;}
+    const dx=(e.clientX-mx)/wp.clientWidth,dy=(e.clientY-my)/wp.clientHeight;
+    orb.th-=dx*3.5;
+    orb.ph=Math.max(.08,Math.min(Math.PI/2-.02,orb.ph-dy*2.5));
+    mx=e.clientX;my=e.clientY;camUp();
+  });
+  // passive:false so we can preventDefault, locking page scroll while zooming
+  wp.addEventListener('wheel',e=>{
+    e.preventDefault();
+    orb.r=Math.max(5,Math.min(24,orb.r+e.deltaY*.015));camUp();
+  },{passive:false});
+}
+
+function resize(){const wp=document.getElementById('qwrap'),w=wp.clientWidth,h=wp.clientHeight;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+window.addEventListener('resize',resize);
+
+let lts=0;
+function loop(ts){requestAnimationFrame(loop);const dt=Math.min((ts-lts)*.001,.05);lts=ts;if(!paused)simT+=dt*spd;update(simT);ren.render(scene,cam);}
+
+buildUI();drawLegend();resize();requestAnimationFrame(loop);
+
+window.qSetViz=qSetViz;
+window.qTogglePause=qTogglePause;
+window.qReset=qReset;
+})();
+</script>

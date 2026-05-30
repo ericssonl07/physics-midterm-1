@@ -1,5 +1,7 @@
 ## Visualizations
 
+### Electromagnetism and Interference Visualizations
+
 1. Phasor representation of waves
 
 Drag the sliders to adjust the wavenumber and angular frequency.
@@ -31,3 +33,35 @@ Click the toggle to see antenna/receiver modes.
 Shows three kinds of multipole radiation: electric dipole, linear quadrupole, and spinning dipole.
 
 3D visualization. Supports orbiting and zoom.
+
+7. EM interface (3D)
+
+Shows an incoming, polarized EM wave striking an interface and the reflected and refracted components.
+
+Sliders adjust EM polarization (phase offset of the superimposed waves), incident angle, and indices of refraction.
+
+3D visualization. Supports orbiting and zoom.
+
+8. Double-slit interference
+
+Shows the double slit interference pattern and a plot of intensity along various points on the screen. 
+
+Sliders adjust incoming wavelength and slit separation.
+
+---
+
+### Quantum Physics Visualizations
+
+9. Planck/Boltzmann and the UV Catastrophe
+
+Illustrates how Planck's quantization method at high frequencies gives extremely low probabilities for nonzero energies after "softmaxing" probabilities, an exponential decay that outcompetes the quadratic growth of mode densities and solving the diverging integral problem.
+
+10. Two-Dimensional Quantum Harmonic Oscillator
+
+Illustrates a 2D quantum harmonic oscillator's eigenstates and the evolution of superpositions of eigenstates.
+
+3D visualization. Supports orbiting and zoom.
+
+11. Quantum Tunneling
+
+Animated depiction of a wavefunction passing through a potential barrier greater than its energy with exponential decay. Adjust the sliders to change barrier width, barrier energy, and particle momentum (wavefunction energy).
